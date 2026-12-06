@@ -1,0 +1,33 @@
+# EchoText — audio tracks beside the video for Jellyfin
+# Editor settings for every file, and the C# style rules the build enforces
+# (EnforceCodeStyleInBuild in the .csproj; a rule set to warning fails the build).
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{csproj,props,targets,xml,yml,yaml,json}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.sh]
+end_of_line = lf
+
+[*.cs]
+# File-scoped namespaces, usings outside them, System first.
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_sort_system_directives_first = true
+# No using that isn't needed.
+dotnet_diagnostic.IDE0005.severity = warning
+# Braces on every if, for and while.
+csharp_prefer_braces = true:warning
+dotnet_diagnostic.IDE0011.severity = warning
+# var where the type is plain to see.
+csharp_style_var_when_type_is_apparent = true:suggestion

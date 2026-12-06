@@ -1,0 +1,30 @@
+# EchoText — audio tracks beside the video for Jellyfin
+# Manifest for jprm (Jellyfin Plugin Repository Manager), which builds the plugin's zip and its
+# entry in a plugin repository: `jprm plugin build .`.
+# The version must match the .csproj's <Version> and the README's install path;
+# scripts/check-version.sh checks them. The changelog is what Jellyfin's plugin catalog shows for
+# this version: rewrite it for every release.
+name: "EchoText"
+guid: "50974e64-c20d-4226-b4a6-3c0de76b9cff"
+version: "0.1.0.0"
+# Jellyfin 10.11 and newer, like KasuVideo Companion.
+targetAbi: "10.11.0.0"
+framework: "net9.0"
+owner: "WaterBlueNewWorld"
+overview: "Audio tracks beside the video: upload, remove and fix them with Jellyfin's FFmpeg"
+description: >
+  Jellyfin plays an audio track that sits beside a video as a file of its own
+  (Video.spa.Latino.mka beside Video.mkv), but has no way to upload one, remove one
+  or fix one. EchoText adds that, for administrators only: upload an audio file
+  (remuxed, never re-encoded, into Matroska audio beside the video), delete an
+  external audio track, or edit one into a new file with Jellyfin's own FFmpeg (cut
+  stretches out, insert silences, change its tempo, shift it in time, change its
+  volume). It writes only in the video's own folder and never replaces a file unless
+  asked to. Made for KasuVideo, a web frontend for Jellyfin; any client can call its
+  routes (README.md).
+category: "General"
+artifacts:
+  - "Jellyfin.Plugin.EchoText.dll"
+changelog: >
+  0.1.0: first version. Upload, delete and edit external audio tracks, for
+  administrators.

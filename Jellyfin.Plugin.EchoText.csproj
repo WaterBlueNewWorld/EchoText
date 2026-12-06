@@ -1,0 +1,47 @@
+<!-- EchoText — audio tracks beside the video for Jellyfin -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    EchoText: a Jellyfin plugin that puts audio tracks beside a video (files next to it, which
+    Jellyfin lists as external audio), removes them, and edits them with Jellyfin's own FFmpeg.
+    Administrators only. Built for Jellyfin 10.11 (.NET 9), like KasuVideo Companion; see README.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>Jellyfin.Plugin.EchoText</RootNamespace>
+    <AssemblyName>Jellyfin.Plugin.EchoText</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0.0</Version>
+    <Authors>WaterBlueNewWorld</Authors>
+    <Copyright>Copyright (C) 2026 WaterBlueNewWorld</Copyright>
+    <RepositoryUrl>https://github.com/WaterBlueNewWorld/EchoText</RepositoryUrl>
+    <!-- Every public type and member has an XML doc comment; a missing one fails the build. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <!-- The style rules .editorconfig marks as warnings apply to the build too. -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- The lowest 10.11: Jellyfin loads a plugin on any server at or above its ABI. -->
+    <JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.0</JellyfinVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The server provides these at runtime: compile against them, never ship them. -->
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Model" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests are their own project (tests/), never part of the plugin. -->
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests reach the plugin's internal pieces (pure functions, the process runner's parts). -->
+    <InternalsVisibleTo Include="Jellyfin.Plugin.EchoText.Tests" />
+  </ItemGroup>
+
+</Project>

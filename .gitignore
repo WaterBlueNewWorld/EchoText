@@ -1,0 +1,8 @@
+# EchoText — audio tracks beside the video for Jellyfin
+bin/
+obj/
+artifacts/
+.idea/
+.vs/
+*.user
+TestResults/
