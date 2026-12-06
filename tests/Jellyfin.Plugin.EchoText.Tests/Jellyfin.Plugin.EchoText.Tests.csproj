@@ -1,0 +1,42 @@
+<!-- EchoText — audio tracks beside the video for Jellyfin -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    EchoText's tests (xUnit): the names and their checks, the path rules, every refusal, FFmpeg's
+    arguments and filter graph, the jobs and their limits, and the uploads' temporary files, run
+    without a Jellyfin server or FFmpeg (fakes stand in for the libraries and the process runner).
+    `dotnet test tests/Jellyfin.Plugin.EchoText.Tests` at the repository's root.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- No SourceLink, as in the plugin's project: it refuses this repository's SHA-256 hashes. -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.0</JellyfinVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <!-- The plugin compiles against these without shipping them; the tests need them to run. -->
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinVersion)" />
+    <PackageReference Include="Jellyfin.Model" Version="$(JellyfinVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Jellyfin.Plugin.EchoText.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

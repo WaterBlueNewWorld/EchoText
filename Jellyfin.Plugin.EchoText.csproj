@@ -23,6 +23,11 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <!-- The style rules .editorconfig marks as warnings apply to the build too. -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!--
+      No SourceLink: it maps the PDB to GitHub by commit hash and refuses this repository's
+      SHA-256 hashes (it knows only SHA-1's). A Jellyfin plugin ships without a PDB anyway.
+    -->
+    <EnableSourceLink>false</EnableSourceLink>
     <!-- The lowest 10.11: Jellyfin loads a plugin on any server at or above its ABI. -->
     <JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.0</JellyfinVersion>
   </PropertyGroup>
