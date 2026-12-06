@@ -18,6 +18,37 @@ public sealed class ProcessRunnerTests
         ? new ProcessRun("ping", ["-n", "30", "127.0.0.1"], timeout)
         : new ProcessRun("sleep", ["30"], timeout);
 
+    /// <summary>How many of the waiting programs started since <paramref name="since"/> still run, after up to 5 s.</summary>
+    private static async Task<int> StillRunning(DateTime since)
+    {
+        var name = OperatingSystem.IsWindows() ? "ping" : "sleep";
+        var count = 0;
+        for (var i = 0; i < 50; i++)
+        {
+            count = Process.GetProcessesByName(name).Count(p => StartedAt(p) >= since);
+            if (count == 0)
+            {
+                return 0;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return count;
+    }
+
+    private static DateTime StartedAt(Process process)
+    {
+        try
+        {
+            return process.HasExited ? DateTime.MinValue : process.StartTime;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return DateTime.MinValue;
+        }
+    }
+
     [Fact]
     public async Task ArgumentsReachTheProgramAsTheyAreWithNoShell()
     {
@@ -57,7 +88,9 @@ public sealed class ProcessRunnerTests
     public async Task ItIsStoppedAtItsTimeout()
     {
         var clock = Stopwatch.StartNew();
+        var since = DateTime.Now;
         var result = await _runner.RunAsync(Waiting(TimeSpan.FromMilliseconds(500)), null, CancellationToken.None);
+        Assert.Equal(0, await StillRunning(since));
         Assert.True(result.TimedOut);
         Assert.False(result.Cancelled);
         Assert.False(result.Succeeded);
@@ -69,7 +102,9 @@ public sealed class ProcessRunnerTests
     {
         using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
         var clock = Stopwatch.StartNew();
+        var since = DateTime.Now;
         var result = await _runner.RunAsync(Waiting(Long), null, cancel.Token);
+        Assert.Equal(0, await StillRunning(since));
         Assert.True(result.Cancelled);
         Assert.False(result.TimedOut);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), clock.Elapsed.ToString());
@@ -105,7 +140,9 @@ public sealed class ProcessRunnerTests
     {
         using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
         var clock = Stopwatch.StartNew();
+        var since = DateTime.Now;
         var result = await _runner.StreamAsync(Waiting(Long), (_, _) => Task.CompletedTask, cancel.Token);
+        Assert.Equal(0, await StillRunning(since));
         Assert.True(result.Cancelled);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), clock.Elapsed.ToString());
     }
@@ -113,7 +150,9 @@ public sealed class ProcessRunnerTests
     [Fact]
     public async Task StreamingStopsAtItsTimeout()
     {
+        var since = DateTime.Now;
         var result = await _runner.StreamAsync(Waiting(TimeSpan.FromMilliseconds(500)), (_, _) => Task.CompletedTask, CancellationToken.None);
+        Assert.Equal(0, await StillRunning(since));
         Assert.True(result.TimedOut);
         Assert.False(result.Cancelled);
     }

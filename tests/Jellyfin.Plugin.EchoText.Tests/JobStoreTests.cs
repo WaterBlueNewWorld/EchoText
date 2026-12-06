@@ -160,7 +160,7 @@ public sealed class JobStoreTests
         var job = Start(Guid.NewGuid(), held);
         held.End(JobEnd.Done);
         await Ended(job);
-        _clock.Advance(JobStore.KeepFor - TimeSpan.FromSeconds(1));
+        _clock.Advance(TimeSpan.FromMinutes(59) + TimeSpan.FromSeconds(59));
         Assert.NotNull(_store.Find(job.Id));
         _clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Null(_store.Find(job.Id));
