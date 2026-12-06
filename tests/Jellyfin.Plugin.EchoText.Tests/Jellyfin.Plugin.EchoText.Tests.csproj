@@ -14,8 +14,6 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- No SourceLink, as in the plugin's project: it refuses this repository's SHA-256 hashes. -->
-    <EnableSourceLink>false</EnableSourceLink>
     <JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.0</JellyfinVersion>
   </PropertyGroup>
 
