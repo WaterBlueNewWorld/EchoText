@@ -74,6 +74,15 @@ public sealed class FakeRunner : IProcessRunner
 
     public TaskCompletionSource EditHalfway { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Gets or sets what a wave writes on standard output, piece by piece.</summary>
+    public List<byte[]> WaveChunks { get; set; } = [[(byte)'R', (byte)'I', (byte)'F', (byte)'F'], [1, 2, 3, 4]];
+
+    /// <summary>Gets or sets a wave's exit code: it fails before writing anything, unless <see cref="WaveFailsMidway"/>.</summary>
+    public int WaveExit { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether a wave fails after its first piece.</summary>
+    public bool WaveFailsMidway { get; set; }
+
     public ProcessRun Last(string kind) => Runs.Last(r => Kind(r) == kind);
 
     public static string Kind(ProcessRun run) =>
@@ -81,6 +90,35 @@ public sealed class FakeRunner : IProcessRunner
         : run.Arguments.Contains("-filter_complex") ? "edit"
         : run.Arguments.Contains("pipe:1") ? "wave"
         : "remux";
+
+    public async Task<ProcessResult> StreamAsync(ProcessRun run, Func<ReadOnlyMemory<byte>, CancellationToken, Task> onOutput, CancellationToken cancellationToken)
+    {
+        lock (Runs)
+        {
+            Runs.Add(run);
+        }
+
+        if (WaveExit != 0 && !WaveFailsMidway)
+        {
+            return new ProcessResult(WaveExit, false, false, "Stream map '0:a:3' matches no streams.");
+        }
+
+        foreach (var chunk in WaveChunks)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return new ProcessResult(-1, false, true, string.Empty);
+            }
+
+            await onOutput(chunk, cancellationToken);
+            if (WaveFailsMidway)
+            {
+                return new ProcessResult(1, false, false, "Error while decoding");
+            }
+        }
+
+        return new ProcessResult(0, false, false, string.Empty);
+    }
 
     public async Task<ProcessResult> RunAsync(ProcessRun run, Action<string>? onOutputLine, CancellationToken cancellationToken)
     {

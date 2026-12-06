@@ -7,6 +7,7 @@ using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
@@ -26,7 +27,7 @@ namespace Jellyfin.Plugin.EchoText.Api;
 public class EchoTextController : ControllerBase
 {
     /// <summary>What this version can do, by name, so the app offers only that.</summary>
-    public static readonly IReadOnlyList<string> Capabilities = ["audioUpload", "audioDelete", "audioEdit"];
+    public static readonly IReadOnlyList<string> Capabilities = ["audioUpload", "audioDelete", "audioEdit", "audioWave"];
 
     private readonly AudioService _audio;
     private readonly JobStore _jobs;
@@ -146,6 +147,41 @@ public class EchoTextController : ControllerBase
     }
 
     /// <summary>
+    /// A track's sound, for the app's picture of it: any audio stream Jellyfin lists for the item,
+    /// embedded or beside the video, as a WAV (mono, 16-bit little-endian PCM at <c>rate</c>: 8000,
+    /// 11025, 16000 or 22050; 8000 when not given), sent as Jellyfin's FFmpeg makes it, its length
+    /// unknown in the header. Refusals: <c>bad-rate</c> (400), <c>not-found</c> (404), <c>not-audio</c>
+    /// (422, FFmpeg failed before writing anything). If FFmpeg fails midway, the answer is broken
+    /// off; if the client goes away, FFmpeg is killed at once.
+    /// </summary>
+    /// <param name="itemId">The item.</param>
+    /// <param name="index">The stream's index.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <returns>The WAV, or why not.</returns>
+    [HttpGet("Items/{itemId}/Audio/{index}/Wave")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public async Task<ActionResult> Wave([FromRoute] string itemId, [FromRoute] string index, [FromQuery] string? rate)
+    {
+        if (await RefuseUnlessAdministratorAsync().ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
+        if (WaveRates.Parse(rate) is not { } sampleRate)
+        {
+            return Refuse(Refusal.BadRate);
+        }
+
+        if (IndexOf(index) is not { } stream)
+        {
+            return Refuse(Refusal.NotFound);
+        }
+
+        var refusal = await _audio.StreamWaveAsync(IdOf(itemId), stream, sampleRate, new ResponseTarget(HttpContext), HttpContext.RequestAborted).ConfigureAwait(false);
+        return refusal is null ? new EmptyResult() : Refuse(refusal);
+    }
+
+    /// <summary>
     /// An edit's job: <c>{"JobId", "ItemId", "State", "Progress", "Error", "FileName"}</c>, while it
     /// runs and for an hour after it ended; <c>not-found</c> otherwise.
     /// </summary>
@@ -181,6 +217,23 @@ public class EchoTextController : ControllerBase
         }
 
         return await _jobs.CancelAsync(IdOf(jobId)).ConfigureAwait(false) ? NoContent() : Refuse(Refusal.NotFound);
+    }
+
+    /// <summary>The response, as the WAV's target: headers at the first bytes, written as they come.</summary>
+    private sealed class ResponseTarget(HttpContext context) : IWaveTarget
+    {
+        public void Begin()
+        {
+            context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentType = "audio/wav";
+            context.Response.Headers.CacheControl = "no-store";
+        }
+
+        public Task WriteAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken) =>
+            context.Response.Body.WriteAsync(chunk, cancellationToken).AsTask();
+
+        public void Break() => context.Abort();
     }
 
     private static Guid IdOf(string text) => Guid.TryParse(text, out var id) ? id : Guid.Empty;

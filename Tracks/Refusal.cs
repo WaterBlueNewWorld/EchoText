@@ -17,6 +17,9 @@ public sealed record Refusal(int Status, string Error, string? Field = null)
     /// <summary>Gets the refusal of a title with a character that isn't allowed, or too long.</summary>
     public static Refusal BadTitle { get; } = new(400, "bad-title");
 
+    /// <summary>Gets the refusal of a sample rate that isn't one of <see cref="WaveRates.Allowed"/>.</summary>
+    public static Refusal BadRate { get; } = new(400, "bad-rate");
+
     /// <summary>Gets the refusal of a caller who isn't an administrator (an API key isn't one).</summary>
     public static Refusal NotAdmin { get; } = new(403, "not-admin");
 
@@ -38,7 +41,7 @@ public sealed record Refusal(int Status, string Error, string? Field = null)
     /// <summary>Gets the refusal of an upload over 4 GiB.</summary>
     public static Refusal TooBig { get; } = new(413, "too-big");
 
-    /// <summary>Gets the refusal of an upload FFmpeg can't remux as audio.</summary>
+    /// <summary>Gets the refusal of an upload FFmpeg can't remux as audio, or of a track whose sound FFmpeg fails to give.</summary>
     public static Refusal NotAudio { get; } = new(422, "not-audio");
 
     /// <summary>The refusal of an edit that can't be made.</summary>

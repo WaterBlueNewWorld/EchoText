@@ -81,4 +81,56 @@ public sealed class ProcessRunnerTests
         var result = await _runner.RunAsync(new ProcessRun("git", ["--version"], Long), null, new CancellationToken(true));
         Assert.True(result.Cancelled);
     }
+
+    [Fact]
+    public async Task StreamingHandsOverTheBytesAsTheyCome()
+    {
+        var received = new MemoryStream();
+        var pieces = 0;
+        var result = await _runner.StreamAsync(
+            new ProcessRun("git", ["--version"], Long),
+            async (chunk, token) =>
+            {
+                pieces++;
+                await received.WriteAsync(chunk, token);
+            },
+            CancellationToken.None);
+        Assert.True(result.Succeeded, result.ErrorTail);
+        Assert.True(pieces >= 1);
+        Assert.StartsWith("git version", System.Text.Encoding.UTF8.GetString(received.ToArray()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StreamingStopsAtOnceWhenCancelledEvenWithNothingToRead()
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var clock = Stopwatch.StartNew();
+        var result = await _runner.StreamAsync(Waiting(Long), (_, _) => Task.CompletedTask, cancel.Token);
+        Assert.True(result.Cancelled);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), clock.Elapsed.ToString());
+    }
+
+    [Fact]
+    public async Task StreamingStopsAtItsTimeout()
+    {
+        var result = await _runner.StreamAsync(Waiting(TimeSpan.FromMilliseconds(500)), (_, _) => Task.CompletedTask, CancellationToken.None);
+        Assert.True(result.TimedOut);
+        Assert.False(result.Cancelled);
+    }
+
+    [Fact]
+    public async Task AFailedWriteStopsTheProgramAndIsThrown()
+    {
+        await Assert.ThrowsAsync<IOException>(() => _runner.StreamAsync(
+            new ProcessRun("git", ["--version"], Long),
+            (_, _) => throw new IOException("The client went away."),
+            CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task StreamingAProgramThatIsntThereFails()
+    {
+        var result = await _runner.StreamAsync(new ProcessRun("echotext-no-such-program", [], Long), (_, _) => Task.CompletedTask, CancellationToken.None);
+        Assert.Equal((-1, false, false), (result.ExitCode, result.TimedOut, result.Cancelled));
+    }
 }

@@ -80,6 +80,26 @@ public static class FfmpegArguments
         return arguments;
     }
 
+    /// <summary>
+    /// FFmpeg's arguments for a track's sound as a WAV on standard output: one audio stream of the
+    /// file (<c>-map 0:a:N</c>), mono, 16-bit little-endian PCM at <paramref name="rate"/>, without
+    /// metadata (so the header goes straight from <c>fmt</c> to <c>data</c>). Its length is unknown
+    /// when FFmpeg writes the header, so the header doesn't give one.
+    /// </summary>
+    /// <param name="input">The video file (an embedded track) or the external file.</param>
+    /// <param name="audioStream">Which of the file's audio streams, from 0.</param>
+    /// <param name="rate">The sample rate (<see cref="Tracks.WaveRates"/>).</param>
+    /// <returns>The arguments.</returns>
+    public static IReadOnlyList<string> Wave(string input, int audioStream, int rate) =>
+    [
+        "-hide_banner", "-nostdin", "-loglevel", "error",
+        "-i", FileUrl(input),
+        "-map", "0:a:" + audioStream.ToString(CultureInfo.InvariantCulture),
+        "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+        "-ac", "1", "-ar", rate.ToString(CultureInfo.InvariantCulture), "-c:a", "pcm_s16le",
+        "-fflags", "+bitexact", "-f", "wav", "pipe:1",
+    ];
+
     /// <summary>A path as FFmpeg's <c>file:</c> URL.</summary>
     /// <param name="path">A full path.</param>
     /// <returns>The URL.</returns>

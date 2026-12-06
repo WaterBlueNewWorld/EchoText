@@ -143,6 +143,25 @@ public sealed class FfmpegTool
         return Outcome(result, "edit");
     }
 
+    /// <summary>
+    /// A track's sound as a WAV (<see cref="FfmpegArguments.Wave"/>), handed to <paramref name="onOutput"/>
+    /// as FFmpeg writes it; FFmpeg is killed at once when <paramref name="cancellationToken"/> is cancelled.
+    /// </summary>
+    /// <param name="input">The video file or the external file.</param>
+    /// <param name="audioStream">Which of the file's audio streams, from 0.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="onOutput">Takes each piece of the WAV, in order.</param>
+    /// <param name="cancellationToken">Stops it (the client went away).</param>
+    /// <returns>How it ended.</returns>
+    public async Task<RunOutcome> WaveAsync(string input, int audioStream, int rate, Func<ReadOnlyMemory<byte>, CancellationToken, Task> onOutput, CancellationToken cancellationToken)
+    {
+        var result = await _runner.StreamAsync(
+            new ProcessRun(Program(_paths.EncoderPath, "FFmpeg"), FfmpegArguments.Wave(input, audioStream, rate), RunTimeout),
+            onOutput,
+            cancellationToken).ConfigureAwait(false);
+        return Outcome(result, "wave");
+    }
+
     private static string Program(string path, string what) =>
         string.IsNullOrWhiteSpace(path)
             ? throw new InvalidOperationException($"Jellyfin has no {what} set (Dashboard, Playback, Transcoding).")

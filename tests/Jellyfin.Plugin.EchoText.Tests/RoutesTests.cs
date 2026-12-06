@@ -29,6 +29,7 @@ public sealed class RoutesTests : IDisposable
         yield return routes.Upload(id, "spa", null).Result.Result;
         yield return routes.DeleteTrack(id, "2").Result;
         yield return routes.Edit(id, "2", new EditInput { Title = "x" }).Result.Result;
+        yield return routes.Wave(id, "2", null).Result;
         yield return routes.Job(Guid.NewGuid().ToString("N")).Result.Result;
         yield return routes.CancelJob(Guid.NewGuid().ToString("N")).Result;
     }
@@ -47,6 +48,7 @@ public sealed class RoutesTests : IDisposable
                 "DELETE Jobs/{jobId}",
                 "GET Info",
                 "GET Items/{itemId}/Audio",
+                "GET Items/{itemId}/Audio/{index}/Wave",
                 "GET Jobs/{jobId}",
                 "POST Items/{itemId}/Audio",
                 "POST Items/{itemId}/Audio/{index}/Edit",
@@ -85,7 +87,7 @@ public sealed class RoutesTests : IDisposable
     {
         var info = Answered(_world.Routes(Member).Info()).Value;
         Assert.Equal("0.1.0.0", info.Version);
-        Assert.Equal(["audioUpload", "audioDelete", "audioEdit"], info.Capabilities);
+        Assert.Equal(["audioUpload", "audioDelete", "audioEdit", "audioWave"], info.Capabilities);
     }
 
     [Fact]

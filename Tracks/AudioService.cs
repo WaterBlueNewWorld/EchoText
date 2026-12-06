@@ -280,6 +280,85 @@ public sealed class AudioService
         return new JobStarted(started.Id.ToString("N"));
     }
 
+    /// <summary>
+    /// Where a track's sound is read from, for any audio stream Jellyfin lists for the item: an
+    /// embedded one from the video file, the Nth of its audio streams in Jellyfin's order; an
+    /// external one from the file Jellyfin lists, when it is inside a library.
+    /// </summary>
+    /// <param name="video">The video.</param>
+    /// <param name="stream">One of its audio streams.</param>
+    /// <param name="libraryRoots">The libraries' folders.</param>
+    /// <returns>The file and which of its audio streams, or null when the file isn't one EchoText reads.</returns>
+    public static WaveSource? WaveSourceOf(VideoItem video, AudioStream stream, IReadOnlyList<string> libraryRoots)
+    {
+        if (!stream.IsExternal)
+        {
+            return new WaveSource(Path.GetFullPath(video.Path), video.AudioStreams.Count(s => !s.IsExternal && s.Index < stream.Index));
+        }
+
+        if (string.IsNullOrEmpty(stream.Path)
+            || !Path.IsPathFullyQualified(stream.Path)
+            || !MediaFolder.IsInsideAny(stream.Path, libraryRoots)
+            || !File.Exists(stream.Path))
+        {
+            return null;
+        }
+
+        var file = Path.GetFullPath(stream.Path);
+        return new WaveSource(file, video.AudioStreams.Count(s =>
+            s.IsExternal && s.Index < stream.Index && s.Path is { } path && Path.IsPathFullyQualified(path) && MediaFolder.SamePath(path, file)));
+    }
+
+    /// <summary>
+    /// Gives a track's sound as a WAV (mono, 16-bit PCM at <paramref name="rate"/>) to
+    /// <paramref name="target"/> as Jellyfin's FFmpeg makes it. The answer starts with the first
+    /// bytes; if FFmpeg fails before any, it is refused (<c>not-audio</c>); if it fails after, the
+    /// answer is broken off.
+    /// </summary>
+    /// <param name="itemId">The item.</param>
+    /// <param name="index">The stream's index.</param>
+    /// <param name="rate">A checked rate (<see cref="WaveRates"/>).</param>
+    /// <param name="target">Where the WAV goes.</param>
+    /// <param name="cancellationToken">The request's end: FFmpeg is killed at once.</param>
+    /// <returns>Null once answered (or when the client went away first), else why not.</returns>
+    public async Task<Refusal?> StreamWaveAsync(Guid itemId, int index, int rate, IWaveTarget target, CancellationToken cancellationToken)
+    {
+        if (FindVideo(itemId) is not { } video
+            || video.AudioStreams.FirstOrDefault(s => s.Index == index) is not { } stream
+            || WaveSourceOf(video, stream, _items.LibraryRoots()) is not { } source)
+        {
+            return Refusal.NotFound;
+        }
+
+        var started = false;
+        var outcome = await _ffmpeg.WaveAsync(
+            source.File,
+            source.AudioStream,
+            rate,
+            async (chunk, token) =>
+            {
+                if (!started)
+                {
+                    started = true;
+                    target.Begin();
+                }
+
+                await target.WriteAsync(chunk, token).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (!started)
+        {
+            return outcome == RunOutcome.Cancelled ? null : Refusal.NotAudio;
+        }
+
+        if (outcome != RunOutcome.Done)
+        {
+            target.Break();
+        }
+
+        return null;
+    }
+
     private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
     private static bool HasContent(string path) => new FileInfo(path) is { Exists: true, Length: > 0 };
@@ -383,4 +462,25 @@ public sealed class AudioService
         bool Replace,
         string Language,
         string? Title);
+}
+
+/// <summary>Where a track's sound is read from.</summary>
+/// <param name="File">The video file, or the external file.</param>
+/// <param name="AudioStream">Which of the file's audio streams, from 0 (FFmpeg's <c>0:a:N</c>).</param>
+public sealed record WaveSource(string File, int AudioStream);
+
+/// <summary>Where a track's sound goes: the response, in the routes.</summary>
+public interface IWaveTarget
+{
+    /// <summary>Starts the answer (200, <c>audio/wav</c>), before its first bytes.</summary>
+    void Begin();
+
+    /// <summary>Sends the next bytes.</summary>
+    /// <param name="chunk">The bytes.</param>
+    /// <param name="cancellationToken">The request's end.</param>
+    /// <returns>When they are written.</returns>
+    Task WriteAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken);
+
+    /// <summary>Breaks the answer off after FFmpeg failed midway, so the client sees it broken, not merely short.</summary>
+    void Break();
 }

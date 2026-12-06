@@ -32,6 +32,18 @@ public interface IProcessRunner
     /// <param name="cancellationToken">Stops it.</param>
     /// <returns>How it ended; never throws for a program that fails, times out or is cancelled.</returns>
     Task<ProcessResult> RunAsync(ProcessRun run, Action<string>? onOutputLine, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="run"/> and hands what it writes on standard output to
+    /// <paramref name="onOutput"/>, bytes as they come, never all of it at once. The process is
+    /// killed at once when cancelled, at its timeout, or when <paramref name="onOutput"/> throws
+    /// (which is then thrown again).
+    /// </summary>
+    /// <param name="run">What to run.</param>
+    /// <param name="onOutput">Takes each piece of standard output, in order.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>How it ended.</returns>
+    Task<ProcessResult> StreamAsync(ProcessRun run, Func<ReadOnlyMemory<byte>, CancellationToken, Task> onOutput, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -42,6 +54,7 @@ public interface IProcessRunner
 public sealed class ProcessRunner : IProcessRunner
 {
     private const int ErrorTailLength = 4000;
+    private const int StreamBufferSize = 65_536;
     private static readonly TimeSpan AfterKill = TimeSpan.FromSeconds(10);
 
     /// <inheritdoc />
@@ -52,6 +65,89 @@ public sealed class ProcessRunner : IProcessRunner
             return new ProcessResult(-1, false, true, string.Empty);
         }
 
+        using var process = Create(run);
+        if (Start(process) is { } failed)
+        {
+            return failed;
+        }
+
+        var errors = new TextTail(ErrorTailLength);
+        var output = PumpAsync(process.StandardOutput, onOutputLine);
+        var errorOutput = PumpAsync(process.StandardError, errors.Add);
+
+        using var timeout = new CancellationTokenSource(run.Timeout);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(either.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Kill(process);
+            await Settle(Task.WhenAll(output, errorOutput)).ConfigureAwait(false);
+            var cancelled = cancellationToken.IsCancellationRequested;
+            return new ProcessResult(-1, !cancelled, cancelled, errors.Text);
+        }
+
+        await Task.WhenAll(output, errorOutput).ConfigureAwait(false);
+        return new ProcessResult(process.ExitCode, false, false, errors.Text);
+    }
+
+    /// <inheritdoc />
+    public async Task<ProcessResult> StreamAsync(ProcessRun run, Func<ReadOnlyMemory<byte>, CancellationToken, Task> onOutput, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new ProcessResult(-1, false, true, string.Empty);
+        }
+
+        using var process = Create(run);
+        if (Start(process) is { } failed)
+        {
+            return failed;
+        }
+
+        var errors = new TextTail(ErrorTailLength);
+        var errorOutput = PumpAsync(process.StandardError, errors.Add);
+        using var timeout = new CancellationTokenSource(run.Timeout);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+
+        // A read from a pipe may not see the token: killing the process ends it, at once.
+        using var killer = either.Token.Register(() => KillNow(process));
+        var output = process.StandardOutput.BaseStream;
+        var buffer = new byte[StreamBufferSize];
+        var ended = false;
+        try
+        {
+            int read;
+            while ((read = await output.ReadAsync(buffer, either.Token).ConfigureAwait(false)) > 0)
+            {
+                await onOutput(buffer.AsMemory(0, read), either.Token).ConfigureAwait(false);
+            }
+
+            await process.WaitForExitAsync(either.Token).ConfigureAwait(false);
+            ended = true;
+        }
+        catch (OperationCanceledException) when (either.IsCancellationRequested)
+        {
+            var cancelled = cancellationToken.IsCancellationRequested;
+            return new ProcessResult(-1, !cancelled, cancelled, errors.Text);
+        }
+        finally
+        {
+            if (!ended)
+            {
+                Kill(process);
+                await Settle(errorOutput).ConfigureAwait(false);
+            }
+        }
+
+        await errorOutput.ConfigureAwait(false);
+        return new ProcessResult(process.ExitCode, false, false, errors.Text);
+    }
+
+    private static Process Create(ProcessRun run)
+    {
         var info = new ProcessStartInfo(run.FileName)
         {
             UseShellExecute = false,
@@ -67,7 +163,11 @@ public sealed class ProcessRunner : IProcessRunner
             info.ArgumentList.Add(argument);
         }
 
-        using var process = new Process { StartInfo = info };
+        return new Process { StartInfo = info };
+    }
+
+    private static ProcessResult? Start(Process process)
+    {
         try
         {
             process.Start();
@@ -78,42 +178,39 @@ public sealed class ProcessRunner : IProcessRunner
         }
 
         process.StandardInput.Close();
-        var errors = new TextTail(ErrorTailLength);
-        var output = PumpAsync(process.StandardOutput, onOutputLine);
-        var errorOutput = PumpAsync(process.StandardError, errors.Add);
+        return null;
+    }
 
-        using var timeout = new CancellationTokenSource(run.Timeout);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+    private static async Task Settle(Task pumps)
+    {
         try
         {
-            await process.WaitForExitAsync(either.Token).ConfigureAwait(false);
+            await pumps.WaitAsync(AfterKill, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (TimeoutException)
         {
-            Kill(process);
-            try
-            {
-                await Task.WhenAll(output, errorOutput).WaitAsync(AfterKill, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                // Something still holds its pipes: what it wrote no longer matters.
-            }
-
-            var cancelled = cancellationToken.IsCancellationRequested;
-            return new ProcessResult(-1, !cancelled, cancelled, errors.Text);
+            // Something still holds its pipes: what it wrote no longer matters.
         }
-
-        await Task.WhenAll(output, errorOutput).ConfigureAwait(false);
-        return new ProcessResult(process.ExitCode, false, false, errors.Text);
     }
 
     private static void Kill(Process process)
     {
+        KillNow(process);
+        try
+        {
+            process.WaitForExit(AfterKill);
+        }
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        {
+            // It ended on its own meanwhile.
+        }
+    }
+
+    private static void KillNow(Process process)
+    {
         try
         {
             process.Kill(entireProcessTree: true);
-            process.WaitForExit(AfterKill);
         }
         catch (Exception e) when (e is InvalidOperationException or Win32Exception or NotSupportedException)
         {
