@@ -90,6 +90,17 @@ public sealed class TrackNamesTests
     }
 
     [Theory]
+    [InlineData("Video.spa.aac", "Fixed", false, "Video.spa.Fixed.mka")]
+    [InlineData("Video.spa.aac", null, false, null)]
+    [InlineData("Video.spa.Latino.mka", "Latino", false, null)]
+    [InlineData("Video.spa.Latino.mka", "latino", false, null)]
+    [InlineData("Video.spa.aac", null, true, "Video.spa.mka")]
+    [InlineData("Video.spa.Latino.mka", null, true, "Video.spa.Latino.mka")]
+    [InlineData("Video.spa.aac", "Latino", true, "Video.spa.Latino.mka")]
+    public void TheNameAnEditWrites(string source, string? title, bool replace, string? expected) =>
+        Assert.Equal(expected, TrackNames.ForEdit("/media/Video.mkv", source, "spa", title, replace));
+
+    [Theory]
     [InlineData("spa", "Video.eng.mka", "spa")]
     [InlineData("SPA", "Video.eng.mka", "spa")]
     [InlineData(null, "Video.jpn.Latino.mka", "jpn")]

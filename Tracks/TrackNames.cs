@@ -63,6 +63,33 @@ public static partial class TrackNames
     public static string For(string videoPath, string language, string? title) =>
         Path.GetFileNameWithoutExtension(videoPath) + "." + language + (title is null ? string.Empty : "." + title) + Extension;
 
+    /// <summary>
+    /// The name of the file an edit writes. A new file (<paramref name="replace"/> false) needs a
+    /// title and a name other than the edited file's. One that replaces the edited file keeps its
+    /// name with <see cref="Extension"/>, or takes the title's name when a title is given.
+    /// </summary>
+    /// <param name="videoPath">The video file.</param>
+    /// <param name="sourceFileName">The edited file's name.</param>
+    /// <param name="language">The edited track's language (<see cref="LanguageFor"/>).</param>
+    /// <param name="title">A checked title, or null.</param>
+    /// <param name="replace">Whether the result replaces the edited file.</param>
+    /// <returns>The name, or null when the title is missing or names the edited file.</returns>
+    public static string? ForEdit(string videoPath, string sourceFileName, string language, string? title, bool replace)
+    {
+        if (replace)
+        {
+            return title is null ? Path.ChangeExtension(sourceFileName, Extension) : For(videoPath, language, title);
+        }
+
+        if (title is null)
+        {
+            return null;
+        }
+
+        var name = For(videoPath, language, title);
+        return string.Equals(name, sourceFileName, StringComparison.OrdinalIgnoreCase) ? null : name;
+    }
+
     /// <summary>Whether a file name is short enough for the file system (<see cref="MaxFileNameBytes"/> UTF-8 bytes).</summary>
     /// <param name="fileName">The name.</param>
     /// <returns>True when it fits.</returns>
