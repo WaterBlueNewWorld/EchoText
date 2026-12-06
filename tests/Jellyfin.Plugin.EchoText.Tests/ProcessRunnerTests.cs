@@ -1,0 +1,84 @@
+// EchoText — audio tracks beside the video for Jellyfin
+
+using System.Diagnostics;
+using Jellyfin.Plugin.EchoText.Ffmpeg;
+
+namespace Jellyfin.Plugin.EchoText.Tests;
+
+/// <summary>
+/// The real process runner, with real programs: git (which the repository needs anyway) and a
+/// program that waits (ping on Windows, sleep elsewhere).
+/// </summary>
+public sealed class ProcessRunnerTests
+{
+    private static readonly TimeSpan Long = TimeSpan.FromMinutes(1);
+    private readonly ProcessRunner _runner = new();
+
+    private static ProcessRun Waiting(TimeSpan timeout) => OperatingSystem.IsWindows()
+        ? new ProcessRun("ping", ["-n", "30", "127.0.0.1"], timeout)
+        : new ProcessRun("sleep", ["30"], timeout);
+
+    [Fact]
+    public async Task ArgumentsReachTheProgramAsTheyAreWithNoShell()
+    {
+        var lines = new List<string>();
+        var result = await _runner.RunAsync(
+            new ProcessRun("git", ["rev-parse", "--sq-quote", "a b", "c;d", "$HOME", "&&", "x|y", "\"q\""], Long),
+            lines.Add,
+            CancellationToken.None);
+        Assert.True(result.Succeeded, result.ErrorTail);
+        var output = string.Join("\n", lines);
+        Assert.Contains("'a b'", output, StringComparison.Ordinal);
+        Assert.Contains("'c;d'", output, StringComparison.Ordinal);
+        Assert.Contains("'$HOME'", output, StringComparison.Ordinal);
+        Assert.Contains("'&&'", output, StringComparison.Ordinal);
+        Assert.Contains("'x|y'", output, StringComparison.Ordinal);
+        Assert.Contains("'\"q\"'", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFailureGivesItsExitCodeAndWhatItSaid()
+    {
+        var result = await _runner.RunAsync(new ProcessRun("git", ["--echotext-no-such-option"], Long), null, CancellationToken.None);
+        Assert.False(result.Succeeded);
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(result.TimedOut);
+        Assert.NotEmpty(result.ErrorTail);
+    }
+
+    [Fact]
+    public async Task AProgramThatIsntThereFailsWithoutThrowing()
+    {
+        var result = await _runner.RunAsync(new ProcessRun("echotext-no-such-program", [], Long), null, CancellationToken.None);
+        Assert.Equal((-1, false, false), (result.ExitCode, result.TimedOut, result.Cancelled));
+    }
+
+    [Fact]
+    public async Task ItIsStoppedAtItsTimeout()
+    {
+        var clock = Stopwatch.StartNew();
+        var result = await _runner.RunAsync(Waiting(TimeSpan.FromMilliseconds(500)), null, CancellationToken.None);
+        Assert.True(result.TimedOut);
+        Assert.False(result.Cancelled);
+        Assert.False(result.Succeeded);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), clock.Elapsed.ToString());
+    }
+
+    [Fact]
+    public async Task ItIsStoppedWhenCancelled()
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var clock = Stopwatch.StartNew();
+        var result = await _runner.RunAsync(Waiting(Long), null, cancel.Token);
+        Assert.True(result.Cancelled);
+        Assert.False(result.TimedOut);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), clock.Elapsed.ToString());
+    }
+
+    [Fact]
+    public async Task NothingStartsOnceCancelled()
+    {
+        var result = await _runner.RunAsync(new ProcessRun("git", ["--version"], Long), null, new CancellationToken(true));
+        Assert.True(result.Cancelled);
+    }
+}

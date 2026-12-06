@@ -1,0 +1,98 @@
+// EchoText — audio tracks beside the video for Jellyfin
+
+using System.Globalization;
+
+namespace Jellyfin.Plugin.EchoText.Ffmpeg;
+
+/// <summary>
+/// The argument lists EchoText runs Jellyfin's ffprobe and FFmpeg with. They are lists, passed to
+/// the process one by one (never through a shell). Paths go in as <c>file:</c> URLs, so a folder
+/// named like one of FFmpeg's protocols is still a folder. Outputs are always Matroska
+/// (<c>-f matroska</c>), whatever the name of the temporary file they go to.
+/// </summary>
+public static class FfmpegArguments
+{
+    /// <summary>ffprobe's arguments for the first audio stream's codec, channels and length, as JSON.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>The arguments.</returns>
+    public static IReadOnlyList<string> Probe(string path) =>
+    [
+        "-v", "error",
+        "-select_streams", "a:0",
+        "-show_entries", "stream=codec_name,channels,duration:format=duration",
+        "-of", "json",
+        FileUrl(path),
+    ];
+
+    /// <summary>
+    /// FFmpeg's arguments to remux an upload: its first audio stream copied as it is
+    /// (<c>-c copy</c>, never re-encoded) into Matroska audio, tagged with its language and title.
+    /// </summary>
+    /// <param name="input">The upload.</param>
+    /// <param name="output">The temporary file beside the video (it exists: FFmpeg overwrites it).</param>
+    /// <param name="language">A checked language.</param>
+    /// <param name="title">A checked title, or null.</param>
+    /// <returns>The arguments.</returns>
+    public static IReadOnlyList<string> Remux(string input, string output, string language, string? title) =>
+    [
+        "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+        "-i", FileUrl(input),
+        "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
+        "-c", "copy",
+        .. Tags(language, title),
+        "-f", "matroska", FileUrl(output),
+    ];
+
+    /// <summary>
+    /// FFmpeg's arguments for an edit: the track through <paramref name="filterGraph"/>, encoded as
+    /// <paramref name="encoding"/> says, into Matroska audio; progress as key=value lines on standard
+    /// output (<c>-progress pipe:1</c>).
+    /// </summary>
+    /// <param name="input">The external audio file.</param>
+    /// <param name="output">The temporary file beside the video (it exists: FFmpeg overwrites it).</param>
+    /// <param name="filterGraph">The graph (<see cref="FilterGraph.Build"/>).</param>
+    /// <param name="encoding">The encoding.</param>
+    /// <param name="language">The track's language.</param>
+    /// <param name="title">The track's title, or null.</param>
+    /// <returns>The arguments.</returns>
+    public static IReadOnlyList<string> Edit(string input, string output, string filterGraph, AudioEncoding encoding, string language, string? title)
+    {
+        var arguments = new List<string>
+        {
+            "-hide_banner", "-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
+            "-i", FileUrl(input),
+            "-filter_complex", filterGraph,
+            "-map", FilterGraph.Output, "-map_metadata", "-1", "-map_chapters", "-1",
+            "-c:a", encoding.Encoder,
+        };
+        if (encoding.BitrateKbps is { } bitrate)
+        {
+            arguments.AddRange(["-b:a", bitrate.ToString(CultureInfo.InvariantCulture) + "k"]);
+        }
+
+        if (encoding.Channels is { } channels)
+        {
+            arguments.AddRange(["-ac", channels.ToString(CultureInfo.InvariantCulture)]);
+        }
+
+        arguments.AddRange(Tags(language, title));
+        arguments.AddRange(["-f", "matroska", FileUrl(output)]);
+        return arguments;
+    }
+
+    /// <summary>A path as FFmpeg's <c>file:</c> URL.</summary>
+    /// <param name="path">A full path.</param>
+    /// <returns>The URL.</returns>
+    public static string FileUrl(string path) => "file:" + path;
+
+    private static IEnumerable<string> Tags(string language, string? title)
+    {
+        yield return "-metadata:s:a:0";
+        yield return "language=" + language;
+        if (title is not null)
+        {
+            yield return "-metadata:s:a:0";
+            yield return "title=" + title;
+        }
+    }
+}
