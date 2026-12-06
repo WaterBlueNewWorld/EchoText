@@ -5,8 +5,13 @@ using Jellyfin.Plugin.EchoText.Api;
 using Jellyfin.Plugin.EchoText.Tracks;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Routing;
+using Microsoft.AspNetCore.Routing;
 using static Jellyfin.Plugin.EchoText.Tests.World;
 
 namespace Jellyfin.Plugin.EchoText.Tests;
@@ -79,8 +84,28 @@ public sealed class RoutesTests : IDisposable
     }
 
     [Fact]
-    public void UploadsAreNotLimitedByTheServersBodySize() =>
-        Assert.NotNull(typeof(EchoTextController).GetMethod(nameof(EchoTextController.Upload))!.GetCustomAttribute<DisableRequestSizeLimitAttribute>());
+    public void UploadsAreNotLimitedByTheServersBodySizeNorReadAsAForm()
+    {
+        var upload = typeof(EchoTextController).GetMethod(nameof(EchoTextController.Upload))!;
+        Assert.NotNull(upload.GetCustomAttribute<DisableRequestSizeLimitAttribute>());
+        Assert.NotNull(upload.GetCustomAttribute<StreamedBodyAttribute>());
+    }
+
+    [Fact]
+    public void AStreamedBodyHasNoFormValueProviders()
+    {
+        var factories = new List<IValueProviderFactory>
+        {
+            new FormValueProviderFactory(),
+            new JQueryFormValueProviderFactory(),
+            new FormFileValueProviderFactory(),
+            new QueryStringValueProviderFactory(),
+            new RouteValueProviderFactory(),
+        };
+        var action = new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor());
+        new StreamedBodyAttribute().OnResourceExecuting(new ResourceExecutingContext(action, [], factories));
+        Assert.Equal([typeof(QueryStringValueProviderFactory), typeof(RouteValueProviderFactory)], factories.Select(f => f.GetType()));
+    }
 
     [Fact]
     public void InfoIsForAnySignedInUser()

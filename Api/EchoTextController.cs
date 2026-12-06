@@ -83,6 +83,7 @@ public class EchoTextController : ControllerBase
     [HttpPost("Items/{itemId}/Audio")]
     [Authorize(Policy = Policies.RequiresElevation)]
     [DisableRequestSizeLimit]
+    [StreamedBody]
     public async Task<ActionResult<UploadAnswer>> Upload([FromRoute] string itemId, [FromQuery] string? language, [FromQuery] string? title, [FromQuery] bool replace = false)
     {
         if (await RefuseUnlessAdministratorAsync().ConfigureAwait(false) is { } refused)
