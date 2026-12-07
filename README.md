@@ -12,6 +12,9 @@ fix one. EchoText adds that, for administrators:
   tempo, shift it in time, change its volume, with Jellyfin's own FFmpeg;
 - **give a track's sound** as low-rate WAV, for an editor's picture of it.
 
+And, for any user who may manage subtitles, it gives **a video's keyframes**, read by Jellyfin's
+ffprobe and kept, for a subtitle editor that snaps line times to scene cuts.
+
 It was made for KasuVideo, a web frontend for Jellyfin; any client can call its routes. It has no
 page in Jellyfin's dashboard and no settings.
 
@@ -28,21 +31,31 @@ dotnet build -c Release
 ```
 
 Copy `bin/Release/net9.0/Jellyfin.Plugin.EchoText.dll` into a folder of its own in the server's
-plugins folder, `plugins/EchoText_0.1.0.0/` (in the official Docker image,
-`/config/plugins/EchoText_0.1.0.0/`), and restart Jellyfin. Its dashboard lists "EchoText 0.1.0.0"
+plugins folder, `plugins/EchoText_0.2.0.0/` (in the official Docker image,
+`/config/plugins/EchoText_0.2.0.0/`), and restart Jellyfin. Its dashboard lists "EchoText 0.2.0.0"
 under plugins. EchoText needs the media folders to be writable by Jellyfin for uploads, deletes
 and edits; a read-only folder is refused, never half-written.
 
 ## Routes
 
 All under the server's base URL, prefix `/EchoText`. JSON is PascalCase; a value that is null is
-left out; ids are as Jellyfin writes them (32 hex digits, no dashes).
+left out (except in the keyframes' answer); ids are as Jellyfin writes them (32 hex digits, no dashes).
 
-**Who:** `GET Info` needs a signed-in user. Every other route needs Jellyfin's `RequiresElevation`
-policy and then a **user** who is an administrator: an API key passes Jellyfin's policy but is
-refused here (`403 {"Error":"not-admin"}`), as is an account that isn't an administrator (Jellyfin
-itself answers it `403` with no body). The token can be sent the usual ways, including the `ApiKey`
-query parameter (`?ApiKey=<the user's access token>`), which a browser `fetch` of a WAV needs.
+**Who:**
+
+- `GET Info`: any signed-in user.
+- `GET Items/{itemId}/Keyframes`: a **user** Jellyfin lets manage subtitles (its `SubtitleManagement`
+  policy, the account's "Allow subtitle management"; an administrator needs it too, as for
+  Jellyfin's own subtitle routes). Only for items that user may see (their libraries, parental
+  controls): one they may not is `404 not-found`, like one that isn't there.
+- Every other route: Jellyfin's `RequiresElevation` policy, and then a **user** who is an administrator.
+
+An API key passes Jellyfin's policies but is refused here, on every route but `Info`
+(`403 {"Error":"not-admin"}`). So is an account that isn't an administrator, on the administrators'
+routes. Jellyfin itself answers `403` with no body to a user its policy refuses: one who isn't an
+administrator, or one who may not manage subtitles. The token can be sent the usual ways, including
+the `ApiKey` query parameter (`?ApiKey=<the user's access token>`), which a browser `fetch` of a WAV
+needs.
 
 **Tracks are named by their index**, as Jellyfin lists the item's streams. Jellyfin renumbers
 them when it reads the folder again, which EchoText has it do after every change (12.1 and 10.11
@@ -51,7 +64,7 @@ every change before using an index**: an index read before a change may name ano
 
 | Route | What |
 | --- | --- |
-| `GET Info` | `{"Version":"0.1.0.0","Capabilities":["audioUpload","audioDelete","audioEdit","audioWave"]}` |
+| `GET Info` | `{"Version":"0.2.0.0","Capabilities":["audioUpload","audioDelete","audioEdit","audioWave","keyframes"]}` |
 | `GET Items/{itemId}/Audio` | The item's audio tracks (below) |
 | `POST Items/{itemId}/Audio?language=spa&title=Latino&replace=false` | Upload (below): `201 {"FileName":"…"}` |
 | `DELETE Items/{itemId}/Audio/{index}` | Delete an external track's file: `204` |
@@ -59,6 +72,7 @@ every change before using an index**: an index read before a change may name ano
 | `GET Jobs/{jobId}` | An edit's job (below) |
 | `DELETE Jobs/{jobId}` | Cancel a running edit: `204` (one that ended stays as it ended) |
 | `GET Items/{itemId}/Audio/{index}/Wave?rate=8000` | A track's sound as WAV (below) |
+| `GET Items/{itemId}/Keyframes?mediaSourceId=…` | A video's keyframes (below): `200`, or `202` while they are read |
 
 ### Refusals
 
@@ -71,14 +85,17 @@ Every refusal answers `{"Error": code}`, and for `bad-edit`, `{"Error":"bad-edit
 | 400 | `bad-title` | The title has a character other than letters, digits 0–9, spaces, `-` and `_`, is over 40 characters, or makes a name over 255 bytes |
 | 400 | `bad-edit` | An edit out of its limits; `Field` says which |
 | 400 | `bad-rate` | A WAV rate other than 8000, 11025, 16000, 22050 |
-| 403 | `not-admin` | Not an administrator's user (an API key, for one) |
-| 404 | `not-found` | No such item; not a single video file inside a library; no such audio stream; no such job |
+| 403 | `not-admin` | Not an administrator's user (an API key, for one); on `Keyframes`, an API key |
+| 404 | `not-found` | No such item; not a single video file inside a library; no such audio stream; no such job; on `Keyframes`, also an item the user may not see, or a `mediaSourceId` the item doesn't have |
 | 409 | `exists` | A file of that name is there, and the request doesn't replace it |
 | 409 | `read-only` | EchoText can't write (or delete) in the video's folder |
 | 409 | `not-external` | The stream isn't a file directly beside the video |
 | 409 | `busy` | An edit of this item is running, or two edits are running on the server |
 | 413 | `too-big` | An upload over 4 GiB |
 | 422 | `not-audio` | FFmpeg can't remux the upload as audio (an empty one included), or fails before writing a track's WAV |
+| 422 | `not-video` | `Keyframes` of an item that isn't a video, or of a file without a video stream |
+| 422 | `not-file` | `Keyframes` of a video that isn't a plain local file inside a library: a `.strm` link, a disc folder, a placeholder, a file that is gone |
+| 422 | `keyframes-failed` | ffprobe couldn't read the keyframes, or took over 15 minutes; answered for 10 minutes, then tried again |
 
 ### `GET Items/{itemId}/Audio`
 
@@ -202,9 +219,52 @@ little-endian PCM, at `rate` (8000, 11025, 16000 or 22050; 8000 when left out; a
   fails midway, the connection is broken off. When the client goes away, FFmpeg is killed at once.
   The longest it may run is 30 minutes, as for edits.
 
+### Keyframes: `GET Items/{itemId}/Keyframes`
+
+For a subtitle editor that snaps line times to scene cuts. Query: `mediaSourceId` (optional), one of
+the media sources Jellyfin offers for the item (another version of it); the item's own file when left
+out.
+
+```json
+{"Keyframes":[0,2002,4504,9009],"FrameRate":23.976023976023978,"DurationMs":1420044}
+```
+
+- `Keyframes`: when each keyframe of the file's first video stream is shown, in whole milliseconds
+  (rounded down) from the start of the file's own timeline. The container's start time is taken off,
+  so a `.ts` that starts at 1.4 s gives 0 for its first keyframe; one before the start counts as 0.
+  Ascending, each once.
+- `FrameRate`: the video stream's frame rate, ffprobe's `r_frame_rate` worked out (24000/1001 gives
+  23.976…); `null` when unknown.
+- `DurationMs`: the file's length (the container's, else the video stream's); `null` when unknown.
+
+Unlike EchoText's other answers, `FrameRate` and `DurationMs` are always there, `null` when unknown.
+
+While the keyframes are read: `202 {"Progress":0.42}` with `Retry-After: 2`. `Progress` goes from 0
+to 1: 0 while the scan waits its turn or the file's length is unknown, at most 0.99 until it is done.
+Ask again after `Retry-After`.
+
+1. The first request for a file starts its scan in the background. Later requests for it share that
+   scan; a second one never starts. One scan runs at a time on the server; the others wait their turn.
+2. Jellyfin's ffprobe first gives the first video stream's frame rate and the container's start time
+   and length (`-v error -select_streams v:0 -show_entries stream=r_frame_rate,duration:format=start_time,duration -of json`).
+   No video stream: `422 not-video`.
+3. Then ffprobe reads every packet of that stream
+   (`-v error -select_streams v:0 -show_entries packet=pts_time,flags -of csv=p=0`), line by line as
+   it comes. A packet with `K` in its flags is a keyframe; a line without a time (`N/A`) is skipped.
+   `Progress` is the latest packet's time against the file's length. The scan may take 15 minutes at
+   most; otherwise only the server stopping cancels it (and then nothing is kept from it).
+4. What it finds is kept in Jellyfin's cache folder, `<cache>/echotext/keyframes/<item id>.json`,
+   with the file's path, size and last change and a format version; the last 32 are kept in memory
+   too. It is used only while the file's path, size and last change still match: a changed or
+   replaced file is read again. If Jellyfin's cache cleanup deletes the files, they are read again.
+5. A scan that fails (ffprobe failed, or took over 15 minutes) answers `422 keyframes-failed` for 10
+   minutes, so the app stops asking. The first request after that tries again (at once, if the file
+   changed). A failure is kept in memory only; a restart forgets it.
+
 ## Rules EchoText keeps
 
-- Administrators only (above), every route but `Info`.
+- Administrators only (above), every route but `Info` and `Keyframes`. `Keyframes` is for users who
+  may manage subtitles, only for items they may see, and only reads.
 - Only items Jellyfin knows that are a single video file (not a disc folder, a placeholder or a
   `.strm` link) **inside one of the server's libraries**.
 - Never a path from a request: only an item id, a stream index, and a language and title that
@@ -214,7 +274,8 @@ little-endian PCM, at `rate` (8000, 11025, 16000 or 22050; 8000 when left out; a
 - Never over a file without being asked (`replace`/`Replace`); only an external audio file
   Jellyfin lists for the item, directly beside the video, is ever deleted.
 - FFmpeg and ffprobe are Jellyfin's own (its media encoder's paths), run as child processes with
-  an argument list (never a shell), standard input closed, a timeout (30 minutes; one for ffprobe),
+  an argument list (never a shell), standard input closed, a timeout (30 minutes; one for ffprobe;
+  15 for a keyframe scan),
   and cancellation that kills the process tree.
 - Temporary files always go: uploads in the plugin's data folder (`uploads/`), FFmpeg's output
   beside the video until it is put in place. Each temporary file beside a video is noted in a
@@ -223,6 +284,7 @@ little-endian PCM, at `rate` (8000, 11025, 16000 or 22050; 8000 when left out; a
   running edits are cancelled.
 - After every change, Jellyfin is asked to refresh the item (metadata kept, pictures only checked),
   which finds the files beside the video again.
+- Keyframes are kept in Jellyfin's cache folder (`echotext/keyframes/`), never beside the video.
 
 ## Checked on a real server
 
@@ -235,6 +297,8 @@ every upload refusal; edits (the 1.2 s undone, every step at once, in place, ren
 file deleted at the next start) and a graceful stop mid-edit (deleted at the stop); deletes and their
 refusals; WAVs of both tracks (660 Hz from 1.2 s, 440 Hz from 0), a 25-minute one streamed, and FFmpeg
 killed when the client went away.
+
+The keyframes route (0.2.0) is checked by the tests only so far, not yet on a real server.
 
 ## Development
 
@@ -252,5 +316,5 @@ run real programs (git, and ping or sleep). CI (`.github/workflows/ci.yml`) runs
 above on pushes to `main`.
 
 The version is in four places that must agree (`scripts/check-version.sh` checks them): the
-`.csproj`'s `<Version>`, `build.yaml`'s `version`, this README's install path (`EchoText_0.1.0.0`),
+`.csproj`'s `<Version>`, `build.yaml`'s `version`, this README's install path (`EchoText_0.2.0.0`),
 and a `CHANGELOG.md` section (`[Unreleased]` until the first release).

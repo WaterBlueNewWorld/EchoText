@@ -118,7 +118,7 @@ public sealed class RoutesTests : IDisposable
     public void InfoIsForAnySignedInUser()
     {
         var info = Answered(_world.Routes(Member).Info()).Value;
-        Assert.Equal("0.1.0.0", info.Version);
+        Assert.Equal("0.2.0.0", info.Version);
         Assert.Equal(["audioUpload", "audioDelete", "audioEdit", "audioWave", "keyframes"], info.Capabilities);
     }
 

@@ -3,8 +3,9 @@
 
   <!--
     EchoText: a Jellyfin plugin that puts audio tracks beside a video (files next to it, which
-    Jellyfin lists as external audio), removes them, and edits them with Jellyfin's own FFmpeg.
-    Administrators only. Built for Jellyfin 10.11 (.NET 9), like KasuVideo Companion; see README.md.
+    Jellyfin lists as external audio), removes them, and edits them with Jellyfin's own FFmpeg, for
+    administrators; and gives a video's keyframes to any user who may manage subtitles. Built for
+    Jellyfin 10.11 (.NET 9), like KasuVideo Companion; see README.md.
   -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -12,7 +13,7 @@
     <AssemblyName>Jellyfin.Plugin.EchoText</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.1.0.0</Version>
+    <Version>0.2.0.0</Version>
     <Authors>WaterBlueNewWorld</Authors>
     <Copyright>Copyright (C) 2026 WaterBlueNewWorld</Copyright>
     <RepositoryUrl>https://github.com/WaterBlueNewWorld/EchoText</RepositoryUrl>

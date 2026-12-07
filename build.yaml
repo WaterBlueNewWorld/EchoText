@@ -6,12 +6,12 @@
 # this version: rewrite it for every release.
 name: "EchoText"
 guid: "50974e64-c20d-4226-b4a6-3c0de76b9cff"
-version: "0.1.0.0"
+version: "0.2.0.0"
 # Jellyfin 10.11 and newer, like KasuVideo Companion.
 targetAbi: "10.11.0.0"
 framework: "net9.0"
 owner: "WaterBlueNewWorld"
-overview: "Audio tracks beside the video: upload, remove and fix them with Jellyfin's FFmpeg"
+overview: "Audio tracks beside the video: upload, remove and fix them with Jellyfin's FFmpeg; a video's keyframes for subtitle editors"
 description: >
   Jellyfin plays an audio track that sits beside a video as a file of its own
   (Video.spa.Latino.mka beside Video.mkv), but has no way to upload one, remove one
@@ -20,11 +20,15 @@ description: >
   external audio track, or edit one into a new file with Jellyfin's own FFmpeg (cut
   stretches out, insert silences, change its tempo, shift it in time, change its
   volume). It writes only in the video's own folder and never replaces a file unless
-  asked to. Made for KasuVideo, a web frontend for Jellyfin; any client can call its
-  routes (README.md).
+  asked to. It also gives a video's keyframes, read by Jellyfin's ffprobe and kept in
+  the cache, to any user who may manage subtitles, so a subtitle editor can snap line
+  times to scene cuts. Made for KasuVideo, a web frontend for Jellyfin; any client can
+  call its routes (README.md).
 category: "General"
 artifacts:
   - "Jellyfin.Plugin.EchoText.dll"
 changelog: >
-  0.1.0: first version. Upload, delete and edit external audio tracks, for
+  0.2.0: a video's keyframes (GET /EchoText/Items/{itemId}/Keyframes), for any user
+  who may manage subtitles, so a subtitle editor can snap line times to scene cuts.
+  Also, as in 0.1.0: upload, delete and edit external audio tracks, for
   administrators.
