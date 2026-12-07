@@ -43,6 +43,22 @@ public sealed record UploadAnswer(
 /// <param name="JobId">The job (32 hex digits).</param>
 public sealed record JobStarted(string JobId);
 
+/// <summary>
+/// <c>200</c> to <c>GET /EchoText/Items/{itemId}/Keyframes</c>: the video's keyframes. Unlike the
+/// other answers, <c>FrameRate</c> and <c>DurationMs</c> are always there, null when unknown.
+/// </summary>
+/// <param name="Keyframes">When each keyframe of the first video stream is shown, in whole milliseconds (rounded down) from the start of the file's timeline; ascending, no duplicates.</param>
+/// <param name="FrameRate">The video stream's frame rate (<c>r_frame_rate</c>, worked out: 23.976… for 24000/1001); null when unknown.</param>
+/// <param name="DurationMs">How long the file is, in milliseconds; null when unknown.</param>
+public sealed record KeyframesAnswer(
+    IReadOnlyList<long> Keyframes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] double? FrameRate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? DurationMs);
+
+/// <summary><c>202</c> to <c>GET /EchoText/Items/{itemId}/Keyframes</c>: the scan runs, or waits its turn.</summary>
+/// <param name="Progress">How far it is, from 0 to 1 (0 while it waits, or while the file's length is unknown).</param>
+public sealed record ScanProgress(double Progress);
+
 /// <summary>A refusal's body.</summary>
 /// <param name="Error">The code (README.md, "Refusals").</param>
 /// <param name="Field">For <c>bad-edit</c>, the field that is wrong; left out otherwise.</param>

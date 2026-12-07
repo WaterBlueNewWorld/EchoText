@@ -3,7 +3,9 @@
 using Jellyfin.Plugin.EchoText.Api;
 using Jellyfin.Plugin.EchoText.Ffmpeg;
 using Jellyfin.Plugin.EchoText.Jobs;
+using Jellyfin.Plugin.EchoText.Keyframes;
 using Jellyfin.Plugin.EchoText.Tracks;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +18,9 @@ namespace Jellyfin.Plugin.EchoText;
 /// (<see cref="FfmpegTool"/>), the libraries (<see cref="JellyfinMediaItems"/>), who is an
 /// administrator, the edits (<see cref="JobStore"/>), where uploads wait and the journal of
 /// temporary files (both in the plugin's data folder), what the routes do
-/// (<see cref="AudioService"/>), and the cleanup at startup and stop (<see cref="WorkCleanup"/>).
+/// (<see cref="AudioService"/>), videos' keyframes (<see cref="KeyframeStore"/>, kept in Jellyfin's
+/// cache folder, and <see cref="KeyframeService"/>), and the cleanup at startup and stop
+/// (<see cref="WorkCleanup"/>).
 /// Jellyfin finds this class in the plugin's assembly and calls it once at startup.
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
@@ -39,6 +43,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<UploadSpool>(),
             services.GetRequiredService<TempFiles>(),
             services.GetRequiredService<ILogger<AudioService>>()));
+        serviceCollection.AddSingleton(services => new KeyframeStore(
+            services.GetRequiredService<FfmpegTool>(),
+            new KeyframeCache(Path.Combine(services.GetRequiredService<IApplicationPaths>().CachePath, "echotext", "keyframes")),
+            TimeProvider.System,
+            services.GetRequiredService<ILogger<KeyframeStore>>()));
+        serviceCollection.AddSingleton<KeyframeService>();
         serviceCollection.AddHostedService<WorkCleanup>();
     }
 }

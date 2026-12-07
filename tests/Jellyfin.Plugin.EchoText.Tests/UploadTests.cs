@@ -219,7 +219,7 @@ public sealed class UploadTests : IDisposable
         await File.WriteAllBytesAsync(stranger, [1]);
         await File.WriteAllTextAsync(Path.Combine(_world.Temps.JournalFolder, "forged.path"), _world.External);
 
-        await new WorkCleanup(_world.Spool, _world.Temps, _world.Jobs, Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkCleanup>.Instance).StartAsync(CancellationToken.None);
+        await new WorkCleanup(_world.Spool, _world.Temps, _world.Jobs, _world.KeyframeStore, Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkCleanup>.Instance).StartAsync(CancellationToken.None);
 
         Assert.False(File.Exists(temp));
         Assert.Empty(_world.Spooled());

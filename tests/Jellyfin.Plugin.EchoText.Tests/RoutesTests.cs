@@ -27,6 +27,7 @@ public sealed class RoutesTests : IDisposable
         typeof(EchoTextController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpMethodAttribute>().Any());
 
+    /// <summary>Every route but <c>Info</c> and <c>Keyframes</c>: the administrators' ones.</summary>
     private static IEnumerable<IActionResult?> Everything(EchoTextController routes)
     {
         var id = ItemId.ToString("N");
@@ -54,6 +55,7 @@ public sealed class RoutesTests : IDisposable
                 "GET Info",
                 "GET Items/{itemId}/Audio",
                 "GET Items/{itemId}/Audio/{index}/Wave",
+                "GET Items/{itemId}/Keyframes",
                 "GET Jobs/{jobId}",
                 "POST Items/{itemId}/Audio",
                 "POST Items/{itemId}/Audio/{index}/Edit",
@@ -62,7 +64,7 @@ public sealed class RoutesTests : IDisposable
     }
 
     [Fact]
-    public void EveryRouteButInfoNeedsJellyfinsElevation()
+    public void EveryRouteButInfoAndKeyframesNeedsJellyfinsElevation()
     {
         foreach (var action in Actions())
         {
@@ -71,6 +73,11 @@ public sealed class RoutesTests : IDisposable
             {
                 Assert.NotNull(action.GetCustomAttribute<AuthorizeAttribute>());
                 Assert.Null(policy);
+            }
+            else if (action.Name == nameof(EchoTextController.Keyframes))
+            {
+                Assert.Equal(Policies.SubtitleManagement, policy);
+                Assert.Equal("SubtitleManagement", policy);
             }
             else
             {
@@ -112,7 +119,44 @@ public sealed class RoutesTests : IDisposable
     {
         var info = Answered(_world.Routes(Member).Info()).Value;
         Assert.Equal("0.1.0.0", info.Version);
-        Assert.Equal(["audioUpload", "audioDelete", "audioEdit", "audioWave"], info.Capabilities);
+        Assert.Equal(["audioUpload", "audioDelete", "audioEdit", "audioWave", "keyframes"], info.Capabilities);
+    }
+
+    [Fact]
+    public async Task KeyframesAreForAnyUserJellyfinLetsManageSubtitles()
+    {
+        // Jellyfin's SubtitleManagement policy lets them in; EchoText asks nothing more of a user.
+        var result = await _world.Routes(Member).Keyframes(ItemId.ToString("N"), null);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(result.Result).StatusCode);
+        await _world.KeyframeStore.ScansEnded();
+        Assert.Equal(200, Answered(await _world.Routes(Member).Keyframes(ItemId.ToString("N"), null)).Status);
+    }
+
+    [Fact]
+    public async Task KeyframesRefuseAnApiKey()
+    {
+        Assert.Equal((403, "not-admin", null), Refusal(await _world.Routes(apiKey: true).Keyframes(ItemId.ToString("N"), null)));
+        Assert.Equal((403, "not-admin", null), Refusal(await _world.Routes(Guid.Empty).Keyframes(ItemId.ToString("N"), null)));
+
+        // Even one that comes with a user.
+        _world.Auth.ApiKeyNamesAUser = true;
+        Assert.Equal((403, "not-admin", null), Refusal(await _world.Routes(Member, apiKey: true).Keyframes(ItemId.ToString("N"), null)));
+        Assert.Empty(_world.Runner.Runs);
+    }
+
+    [Fact]
+    public async Task KeyframesOfAnItemTheUserCantSeeAreNotFound()
+    {
+        _world.Items.Hidden.Add((ItemId, Member));
+        Assert.Equal((404, "not-found", null), Refusal(await _world.Routes(Member).Keyframes(ItemId.ToString("N"), null)));
+        Assert.Equal((404, "not-found", null), Refusal(await _world.Routes(Member).Keyframes(Guid.NewGuid().ToString("N"), null)));
+        Assert.Equal((404, "not-found", null), Refusal(await _world.Routes(Member).Keyframes("not-an-id", null)));
+        Assert.Empty(_world.Runner.Runs);
+
+        // Someone who may see it gets it.
+        var result = await _world.Routes(Admin).Keyframes(ItemId.ToString("N"), null);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(result.Result).StatusCode);
+        await _world.KeyframeStore.ScansEnded();
     }
 
     [Fact]

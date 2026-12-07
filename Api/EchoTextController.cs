@@ -2,6 +2,7 @@
 
 using System.Globalization;
 using Jellyfin.Plugin.EchoText.Jobs;
+using Jellyfin.Plugin.EchoText.Keyframes;
 using Jellyfin.Plugin.EchoText.Tracks;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Net;
@@ -15,9 +16,11 @@ namespace Jellyfin.Plugin.EchoText.Api;
 
 /// <summary>
 /// EchoText's routes, under <c>/EchoText</c> (README.md, "Routes"). <c>Info</c> is for any signed-in
-/// user; every other route is for administrators only: Jellyfin's <c>RequiresElevation</c> policy,
-/// and then a user who is an administrator (never an API key). Ids and stream indexes are the only
-/// things a request names; files are named by EchoText. Refusals answer <c>{"Error": code}</c>.
+/// user; <c>Keyframes</c> for any user Jellyfin lets manage subtitles (its <c>SubtitleManagement</c>
+/// policy; never an API key), for items that user may see; every other route is for administrators
+/// only: Jellyfin's <c>RequiresElevation</c> policy, and then a user who is an administrator (never an
+/// API key). Ids and stream indexes are the only things a request names; files are named by EchoText.
+/// Refusals answer <c>{"Error": code}</c>.
 /// </summary>
 /// <remarks>
 /// Not an <c>[ApiController]</c>: a body that isn't an edit is refused as <c>bad-edit</c> like any
@@ -27,22 +30,28 @@ namespace Jellyfin.Plugin.EchoText.Api;
 public class EchoTextController : ControllerBase
 {
     /// <summary>What this version can do, by name, so the app offers only that.</summary>
-    public static readonly IReadOnlyList<string> Capabilities = ["audioUpload", "audioDelete", "audioEdit", "audioWave"];
+    public static readonly IReadOnlyList<string> Capabilities = ["audioUpload", "audioDelete", "audioEdit", "audioWave", "keyframes"];
+
+    /// <summary>How long a client should wait before asking again while keyframes are read, in seconds (<c>Retry-After</c>).</summary>
+    public const int KeyframesRetryAfterSeconds = 2;
 
     private readonly AudioService _audio;
     private readonly JobStore _jobs;
+    private readonly KeyframeService _keyframes;
     private readonly IAdministrators _administrators;
     private readonly IAuthorizationContext _auth;
 
     /// <summary>Creates the controller.</summary>
-    /// <param name="audio">What the routes do.</param>
+    /// <param name="audio">What the audio routes do.</param>
     /// <param name="jobs">The edits.</param>
+    /// <param name="keyframes">What the keyframes route does.</param>
     /// <param name="administrators">Who is an administrator.</param>
     /// <param name="auth">Who is asking.</param>
-    public EchoTextController(AudioService audio, JobStore jobs, IAdministrators administrators, IAuthorizationContext auth)
+    public EchoTextController(AudioService audio, JobStore jobs, KeyframeService keyframes, IAdministrators administrators, IAuthorizationContext auth)
     {
         _audio = audio;
         _jobs = jobs;
+        _keyframes = keyframes;
         _administrators = administrators;
         _auth = auth;
     }
@@ -218,6 +227,42 @@ public class EchoTextController : ControllerBase
         }
 
         return await _jobs.CancelAsync(IdOf(jobId)).ConfigureAwait(false) ? NoContent() : Refuse(Refusal.NotFound);
+    }
+
+    /// <summary>
+    /// A video's keyframes, for a subtitle editor that snaps line times to scene cuts: <c>200
+    /// {"Keyframes", "FrameRate", "DurationMs"}</c> once they are known; <c>202 {"Progress"}</c> with
+    /// <c>Retry-After: 2</c> while Jellyfin's ffprobe reads them (the first request starts that, later
+    /// ones share it). For any user Jellyfin lets manage subtitles, never an API key (<c>not-admin</c>,
+    /// 403). Refusals: <c>not-found</c> (404, also for an item the user may not see), <c>not-video</c>,
+    /// <c>not-file</c>, <c>keyframes-failed</c> (422).
+    /// </summary>
+    /// <param name="itemId">The item.</param>
+    /// <param name="mediaSourceId">One of the item's media sources (another version); the item's own file when left out.</param>
+    /// <returns>The keyframes, how far their scan is, or why not.</returns>
+    [HttpGet("Items/{itemId}/Keyframes")]
+    [Authorize(Policy = Policies.SubtitleManagement)]
+    public async Task<ActionResult<KeyframesAnswer>> Keyframes([FromRoute] string itemId, [FromQuery] string? mediaSourceId)
+    {
+        var caller = await _auth.GetAuthorizationInfo(Request).ConfigureAwait(false);
+        if (caller.IsApiKey || caller.UserId == Guid.Empty)
+        {
+            return Refuse(Refusal.NotAdmin);
+        }
+
+        var reply = _keyframes.Find(IdOf(itemId), mediaSourceId, caller.UserId);
+        if (reply.Refusal is { } refusal)
+        {
+            return Refuse(refusal);
+        }
+
+        if (reply.Keyframes is { } keyframes)
+        {
+            return keyframes;
+        }
+
+        Response.Headers.RetryAfter = KeyframesRetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+        return StatusCode(StatusCodes.Status202Accepted, new ScanProgress(reply.Progress ?? 0));
     }
 
     /// <summary>The response, as the WAV's target: headers at the first bytes, written as they come.</summary>

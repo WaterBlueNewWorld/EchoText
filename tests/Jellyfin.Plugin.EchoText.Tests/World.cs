@@ -3,6 +3,7 @@
 using Jellyfin.Plugin.EchoText.Api;
 using Jellyfin.Plugin.EchoText.Ffmpeg;
 using Jellyfin.Plugin.EchoText.Jobs;
+using Jellyfin.Plugin.EchoText.Keyframes;
 using Jellyfin.Plugin.EchoText.Tracks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -12,7 +13,8 @@ namespace Jellyfin.Plugin.EchoText.Tests;
 
 /// <summary>
 /// A library on disk (a temporary folder) with one episode, its tracks as Jellyfin would list them,
-/// EchoText's services on fakes, and its controller as an administrator, a member or an API key.
+/// EchoText's services on fakes (the keyframes' cache in the temporary folder too), and its controller
+/// as an administrator, a member or an API key.
 /// </summary>
 public sealed class World : IDisposable
 {
@@ -45,6 +47,8 @@ public sealed class World : IDisposable
             Temps,
             NullLogger<AudioService>.Instance,
             MaxUpload);
+        KeyframeStore = NewKeyframeStore();
+        KeyframeService = new KeyframeService(Items, KeyframeStore);
     }
 
     public string Root { get; }
@@ -94,6 +98,27 @@ public sealed class World : IDisposable
 
     public AudioService Audio { get; }
 
+    public KeyframeStore KeyframeStore { get; private set; }
+
+    public KeyframeService KeyframeService { get; private set; }
+
+    /// <summary>Gets the keyframes' cache folder.</summary>
+    public string KeyframeFolder => Path.Combine(Root, "cache", "echotext", "keyframes");
+
+    /// <summary>A keyframe store on the same cache folder, as after a restart.</summary>
+    public KeyframeStore NewKeyframeStore() => new(
+        new FfmpegTool(new FakePaths(), Runner, NullLogger<FfmpegTool>.Instance),
+        new KeyframeCache(KeyframeFolder),
+        Clock,
+        NullLogger<KeyframeStore>.Instance);
+
+    /// <summary>Starts again with a new keyframe store on the same cache: nothing in memory, the cache's files kept.</summary>
+    public void Restart()
+    {
+        KeyframeStore = NewKeyframeStore();
+        KeyframeService = new KeyframeService(Items, KeyframeStore);
+    }
+
     /// <summary>The controller, as <paramref name="who"/> (an administrator by default).</summary>
     public EchoTextController Routes(Guid? who = null, bool apiKey = false, Stream? body = null, long? contentLength = null)
     {
@@ -103,7 +128,7 @@ public sealed class World : IDisposable
         context.Request.Body = body ?? Stream.Null;
         context.Request.ContentLength = contentLength;
         context.Response.Body = new MemoryStream();
-        return new EchoTextController(Audio, Jobs, Admins, Auth) { ControllerContext = new ControllerContext { HttpContext = context } };
+        return new EchoTextController(Audio, Jobs, KeyframeService, Admins, Auth) { ControllerContext = new ControllerContext { HttpContext = context } };
     }
 
     /// <summary>EchoText's temporary files left beside the video.</summary>

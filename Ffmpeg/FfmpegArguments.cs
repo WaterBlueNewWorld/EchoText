@@ -25,6 +25,38 @@ public static class FfmpegArguments
     ];
 
     /// <summary>
+    /// ffprobe's arguments for what a keyframe scan needs first, as JSON: the first video stream's
+    /// frame rate (<c>r_frame_rate</c>) and length, and the container's start time and length. A
+    /// file without a video stream gives no stream.
+    /// </summary>
+    /// <param name="path">The video file.</param>
+    /// <returns>The arguments.</returns>
+    public static IReadOnlyList<string> VideoProbe(string path) =>
+    [
+        "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries", "stream=r_frame_rate,duration:format=start_time,duration",
+        "-of", "json",
+        FileUrl(path),
+    ];
+
+    /// <summary>
+    /// ffprobe's arguments for every packet of the first video stream, one line each:
+    /// <c>pts_time,flags</c> (<c>0.041708,K__</c>; a <c>K</c> in the flags is a keyframe). ffprobe
+    /// writes them as it reads the file, so they are read as they come.
+    /// </summary>
+    /// <param name="path">The video file.</param>
+    /// <returns>The arguments.</returns>
+    public static IReadOnlyList<string> Packets(string path) =>
+    [
+        "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries", "packet=pts_time,flags",
+        "-of", "csv=p=0",
+        FileUrl(path),
+    ];
+
+    /// <summary>
     /// FFmpeg's arguments to remux an upload: its first audio stream copied as it is
     /// (<c>-c copy</c>, never re-encoded) into Matroska audio, tagged with its language and title.
     /// </summary>

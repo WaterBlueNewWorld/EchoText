@@ -20,10 +20,10 @@ public sealed record Refusal(int Status, string Error, string? Field = null)
     /// <summary>Gets the refusal of a sample rate that isn't one of <see cref="WaveRates.Allowed"/>.</summary>
     public static Refusal BadRate { get; } = new(400, "bad-rate");
 
-    /// <summary>Gets the refusal of a caller who isn't an administrator (an API key isn't one).</summary>
+    /// <summary>Gets the refusal of a caller who isn't an administrator (an API key isn't one); for the keyframes, of an API key.</summary>
     public static Refusal NotAdmin { get; } = new(403, "not-admin");
 
-    /// <summary>Gets the refusal of an item that isn't there, isn't a video file in a library, or has no such stream (or job).</summary>
+    /// <summary>Gets the refusal of an item that isn't there, isn't a video file in a library, or has no such stream (or job); for the keyframes, also of one the user may not see.</summary>
     public static Refusal NotFound { get; } = new(404, "not-found");
 
     /// <summary>Gets the refusal of a file that is there already, without <c>replace</c>.</summary>
@@ -43,6 +43,15 @@ public sealed record Refusal(int Status, string Error, string? Field = null)
 
     /// <summary>Gets the refusal of an upload FFmpeg can't remux as audio, or of a track whose sound FFmpeg fails to give.</summary>
     public static Refusal NotAudio { get; } = new(422, "not-audio");
+
+    /// <summary>Gets the refusal of keyframes for an item or a file without a video stream.</summary>
+    public static Refusal NotVideo { get; } = new(422, "not-video");
+
+    /// <summary>Gets the refusal of keyframes for a video that isn't a plain local file (a <c>.strm</c> link, a disc folder, a placeholder).</summary>
+    public static Refusal NotFile { get; } = new(422, "not-file");
+
+    /// <summary>Gets the refusal of keyframes ffprobe couldn't read, or not within 15 minutes (remembered for 10 minutes).</summary>
+    public static Refusal KeyframesFailed { get; } = new(422, "keyframes-failed");
 
     /// <summary>The refusal of an edit that can't be made.</summary>
     /// <param name="field">The JSON field that is wrong; null when the body isn't an edit at all.</param>

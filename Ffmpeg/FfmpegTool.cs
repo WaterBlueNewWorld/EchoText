@@ -45,7 +45,7 @@ public enum RunOutcome
     /// <summary>It failed (FFmpeg said so, or couldn't start).</summary>
     Failed,
 
-    /// <summary>It took longer than <see cref="FfmpegTool.RunTimeout"/>.</summary>
+    /// <summary>It took longer than its timeout (<see cref="FfmpegTool.RunTimeout"/>; <see cref="FfmpegTool.KeyframeScanTimeout"/> for a keyframe scan).</summary>
     TimedOut,
 
     /// <summary>It was cancelled.</summary>
@@ -54,16 +54,19 @@ public enum RunOutcome
 
 /// <summary>
 /// What EchoText asks of Jellyfin's ffprobe and FFmpeg: a file's first audio stream, a remux, an
-/// edit. Each is a child process with an argument list (<see cref="FfmpegArguments"/>), a timeout and
-/// cancellation (<see cref="IProcessRunner"/>).
+/// edit, a track's sound, a video's keyframes. Each is a child process with an argument list
+/// (<see cref="FfmpegArguments"/>), a timeout and cancellation (<see cref="IProcessRunner"/>).
 /// </summary>
 public sealed class FfmpegTool
 {
     /// <summary>The longest a remux or an edit may take.</summary>
     public static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(30);
 
-    /// <summary>The longest ffprobe may take.</summary>
+    /// <summary>The longest ffprobe may take for a file's streams.</summary>
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromMinutes(1);
+
+    /// <summary>The longest ffprobe may take to read every packet of a video, for its keyframes.</summary>
+    public static readonly TimeSpan KeyframeScanTimeout = TimeSpan.FromMinutes(15);
 
     private readonly IFfmpegPaths _paths;
     private readonly IProcessRunner _runner;
@@ -100,6 +103,49 @@ public sealed class FfmpegTool
         return FfmpegOutput.ReadProbe(json.ToString());
     }
 
+    /// <summary>The first video stream of the file at <paramref name="path"/>, as ffprobe sees it (<see cref="FfmpegArguments.VideoProbe"/>).</summary>
+    /// <param name="path">The video file.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>What ffprobe says, or null when it failed, took too long or was stopped.</returns>
+    public async Task<VideoProbe?> ProbeVideoAsync(string path, CancellationToken cancellationToken)
+    {
+        var json = new StringBuilder();
+        var result = await _runner.RunAsync(
+            new ProcessRun(Program(_paths.ProbePath, "ffprobe"), FfmpegArguments.VideoProbe(path), ProbeTimeout),
+            line => json.AppendLine(line),
+            cancellationToken).ConfigureAwait(false);
+        if (result.Cancelled)
+        {
+            return null;
+        }
+
+        if (!result.Succeeded)
+        {
+            _logger.LogWarning("ffprobe couldn't read the video of {File} (exit {Exit}): {Error}", Path.GetFileName(path), result.ExitCode, result.ErrorTail);
+            return null;
+        }
+
+        return FfmpegOutput.ReadVideoProbe(json.ToString());
+    }
+
+    /// <summary>
+    /// Reads every packet of the file's first video stream with ffprobe (<see cref="FfmpegArguments.Packets"/>),
+    /// handing each line to <paramref name="onLine"/> as ffprobe writes it, for at most
+    /// <see cref="KeyframeScanTimeout"/>.
+    /// </summary>
+    /// <param name="path">The video file.</param>
+    /// <param name="onLine">Takes each packet's line, in order.</param>
+    /// <param name="cancellationToken">Stops it (the server is stopping).</param>
+    /// <returns>How it ended.</returns>
+    public async Task<RunOutcome> ScanPacketsAsync(string path, Action<string> onLine, CancellationToken cancellationToken)
+    {
+        var result = await _runner.RunAsync(
+            new ProcessRun(Program(_paths.ProbePath, "ffprobe"), FfmpegArguments.Packets(path), KeyframeScanTimeout),
+            onLine,
+            cancellationToken).ConfigureAwait(false);
+        return Outcome(result, "ffprobe", "keyframe scan", KeyframeScanTimeout);
+    }
+
     /// <summary>Remuxes an upload into Matroska audio (<see cref="FfmpegArguments.Remux"/>).</summary>
     /// <param name="input">The upload.</param>
     /// <param name="output">The temporary file beside the video.</param>
@@ -113,7 +159,7 @@ public sealed class FfmpegTool
             new ProcessRun(Program(_paths.EncoderPath, "FFmpeg"), FfmpegArguments.Remux(input, output, language, title), RunTimeout),
             null,
             cancellationToken).ConfigureAwait(false);
-        return Outcome(result, "remux");
+        return Outcome(result, "FFmpeg", "remux", RunTimeout);
     }
 
     /// <summary>Edits a track into a new file (<see cref="FfmpegArguments.Edit"/>), saying how far it is as it goes.</summary>
@@ -140,7 +186,7 @@ public sealed class FfmpegTool
                 }
             },
             cancellationToken).ConfigureAwait(false);
-        return Outcome(result, "edit");
+        return Outcome(result, "FFmpeg", "edit", RunTimeout);
     }
 
     /// <summary>
@@ -159,7 +205,7 @@ public sealed class FfmpegTool
             new ProcessRun(Program(_paths.EncoderPath, "FFmpeg"), FfmpegArguments.Wave(input, audioStream, rate), RunTimeout),
             onOutput,
             cancellationToken).ConfigureAwait(false);
-        return Outcome(result, "wave");
+        return Outcome(result, "FFmpeg", "wave", RunTimeout);
     }
 
     private static string Program(string path, string what) =>
@@ -167,7 +213,7 @@ public sealed class FfmpegTool
             ? throw new InvalidOperationException($"Jellyfin has no {what} set (Dashboard, Playback, Transcoding).")
             : path;
 
-    private RunOutcome Outcome(ProcessResult result, string what)
+    private RunOutcome Outcome(ProcessResult result, string program, string what, TimeSpan timeout)
     {
         if (result.Cancelled)
         {
@@ -176,13 +222,13 @@ public sealed class FfmpegTool
 
         if (result.TimedOut)
         {
-            _logger.LogWarning("FFmpeg's {What} took longer than {Minutes} minutes and was stopped", what, RunTimeout.TotalMinutes);
+            _logger.LogWarning("{Program}'s {What} took longer than {Minutes} minutes and was stopped", program, what, timeout.TotalMinutes);
             return RunOutcome.TimedOut;
         }
 
         if (result.ExitCode != 0)
         {
-            _logger.LogWarning("FFmpeg's {What} failed (exit {Exit}): {Error}", what, result.ExitCode, result.ErrorTail);
+            _logger.LogWarning("{Program}'s {What} failed (exit {Exit}): {Error}", program, what, result.ExitCode, result.ErrorTail);
             return RunOutcome.Failed;
         }
 

@@ -11,6 +11,13 @@ namespace Jellyfin.Plugin.EchoText.Ffmpeg;
 /// <param name="DurationMs">How long it is, in milliseconds.</param>
 public sealed record AudioProbe(string? Codec, int? Channels, long? DurationMs);
 
+/// <summary>What ffprobe says of a file's first video stream, for its keyframes.</summary>
+/// <param name="HasVideo">Whether the file has a video stream at all.</param>
+/// <param name="FrameRate">Its frame rate (<c>r_frame_rate</c>, worked out); null when unknown.</param>
+/// <param name="StartSeconds">When the container's timeline starts (0 when unknown).</param>
+/// <param name="DurationMs">How long the file is, in milliseconds (the stream's when the container doesn't say).</param>
+public sealed record VideoProbe(bool HasVideo, double? FrameRate, decimal StartSeconds, long? DurationMs);
+
 /// <summary>Reading what Jellyfin's ffprobe and FFmpeg write: ffprobe's JSON, FFmpeg's progress lines.</summary>
 public static class FfmpegOutput
 {
@@ -45,6 +52,86 @@ public static class FfmpegOutput
     }
 
     /// <summary>
+    /// Reads ffprobe's JSON (<see cref="FfmpegArguments.VideoProbe"/>): whether there is a video
+    /// stream, its frame rate, and the container's start time and length.
+    /// </summary>
+    /// <param name="json">What ffprobe wrote.</param>
+    /// <returns>What it says, or null when the text isn't ffprobe's.</returns>
+    public static VideoProbe? ReadVideoProbe(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var format = root.TryGetProperty("format", out var f) ? f : default;
+            var start = Text(format, "start_time") is { } startText && Seconds(startText) is { } seconds ? seconds : 0;
+            if (!root.TryGetProperty("streams", out var streams) || streams.ValueKind != JsonValueKind.Array || streams.GetArrayLength() == 0)
+            {
+                return new VideoProbe(false, null, start, Milliseconds(format));
+            }
+
+            var stream = streams[0];
+            return new VideoProbe(true, FrameRate(Text(stream, "r_frame_rate")), start, Milliseconds(format) ?? Milliseconds(stream));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A frame rate as ffprobe writes it, worked out: <c>24000/1001</c> is 23.976…, <c>25/1</c> and
+    /// <c>25</c> are 25. <c>0/0</c> (ffprobe doesn't know) and anything else that isn't a rate is null.
+    /// </summary>
+    /// <param name="text">The rate.</param>
+    /// <returns>Frames a second, or null.</returns>
+    public static double? FrameRate(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var slash = text.IndexOf('/', StringComparison.Ordinal);
+        double rate;
+        if (slash < 0)
+        {
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out rate))
+            {
+                return null;
+            }
+        }
+        else if (double.TryParse(text[..slash], NumberStyles.Float, CultureInfo.InvariantCulture, out var frames)
+            && double.TryParse(text[(slash + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+            && seconds != 0)
+        {
+            rate = frames / seconds;
+        }
+        else
+        {
+            return null;
+        }
+
+        return double.IsFinite(rate) && rate > 0 ? rate : null;
+    }
+
+    /// <summary>
+    /// A time ffprobe writes in seconds (<c>1.400000</c>), exactly; null for <c>N/A</c>, anything that
+    /// isn't one, or one too far from 0 to be a video's (a trillion seconds or more either way).
+    /// </summary>
+    /// <param name="text">The time.</param>
+    /// <returns>The seconds, or null.</returns>
+    public static decimal? Seconds(string? text) =>
+        decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && Math.Abs(seconds) < 1_000_000_000_000m
+            ? seconds
+            : null;
+
+    /// <summary>
     /// How far the output is, from one of <c>-progress</c>'s lines: <c>out_time_us</c>, or
     /// <c>out_time_ms</c> (which FFmpeg also writes in microseconds).
     /// </summary>
@@ -73,6 +160,16 @@ public static class FfmpegOutput
     /// <returns>The fraction.</returns>
     public static double Fraction(long microseconds, long expectedMs) =>
         expectedMs <= 0 ? 0 : Math.Clamp(microseconds / (expectedMs * 1000.0), 0, 1);
+
+    private static string? Text(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString(),
+                JsonValueKind.Number => value.GetRawText(),
+                _ => null,
+            }
+            : null;
 
     private static long? Milliseconds(JsonElement element)
     {

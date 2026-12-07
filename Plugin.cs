@@ -9,9 +9,9 @@ namespace Jellyfin.Plugin.EchoText;
 
 /// <summary>
 /// EchoText. It puts an audio track beside a video (a file next to it, which Jellyfin lists as an
-/// external audio stream), removes one, and edits one with Jellyfin's own FFmpeg into a new file
-/// (the routes under <c>/EchoText</c>, README.md). Administrators only. It has no page in Jellyfin's
-/// dashboard and no settings yet.
+/// external audio stream), removes one, and edits one with Jellyfin's own FFmpeg into a new file,
+/// for administrators; and it gives a video's keyframes to any user who may manage subtitles (the
+/// routes under <c>/EchoText</c>, README.md). It has no page in Jellyfin's dashboard and no settings yet.
 /// </summary>
 public class Plugin : BasePlugin<PluginConfiguration>
 {
@@ -38,5 +38,5 @@ public class Plugin : BasePlugin<PluginConfiguration>
 
     /// <inheritdoc />
     public override string Description =>
-        "Audio tracks beside the video: upload one next to a video file, remove one, or fix one's timing, speed and volume with Jellyfin's FFmpeg. Administrators only.";
+        "Audio tracks beside the video: upload one next to a video file, remove one, or fix one's timing, speed and volume with Jellyfin's FFmpeg (administrators only). And a video's keyframes, for subtitle editors.";
 }
