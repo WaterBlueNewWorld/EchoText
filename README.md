@@ -20,7 +20,7 @@ page in Jellyfin's dashboard and no settings.
 
 Not affiliated with or endorsed by the Jellyfin project.
 
-**License:** to be decided. There is no LICENSE file yet: until the owner picks one, no license is granted.
+**License:** [MIT](LICENSE).
 
 ## Requirements and installing
 

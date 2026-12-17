@@ -9,6 +9,8 @@ EchoText's releases (tags `v<version>`). The format follows
 
 Nothing is released yet. Version 0.2.0 adds the keyframes; the rest came with 0.1.0.
 
+Licensed under MIT (`LICENSE`).
+
 ### Added
 - **A video's keyframes** (`GET /EchoText/Items/{itemId}/Keyframes`, 0.2.0), for a subtitle editor
   that snaps line times to scene cuts: the keyframes of the first video stream in milliseconds from
