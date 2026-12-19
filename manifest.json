@@ -1,0 +1,20 @@
+[
+    {
+        "guid": "50974e64-c20d-4226-b4a6-3c0de76b9cff",
+        "name": "EchoText",
+        "description": "Jellyfin plays an audio track that sits beside a video as a file of its own (Video.spa.Latino.mka beside Video.mkv), but has no way to upload one, remove one or fix one. EchoText adds that, for administrators only: upload an audio file (remuxed, never re-encoded, into Matroska audio beside the video), delete an external audio track, or edit one into a new file with Jellyfin's own FFmpeg (cut stretches out, insert silences, change its tempo, shift it in time, change its volume). It writes only in the video's own folder and never replaces a file unless asked to. It also gives a video's keyframes, read by Jellyfin's ffprobe and kept in the cache, to any user who may manage subtitles, so a subtitle editor can snap line times to scene cuts. Made for KasuVideo, a web frontend for Jellyfin; any client can call its routes (README.md).\n",
+        "overview": "Audio tracks beside the video: upload, remove and fix them with Jellyfin's FFmpeg; a video's keyframes for subtitle editors",
+        "owner": "WaterBlueNewWorld",
+        "category": "General",
+        "versions": [
+            {
+                "version": "0.2.0.0",
+                "changelog": "0.2.0, the first release: upload, delete and edit audio tracks beside a video, and a track's sound as WAV, for administrators; a video's keyframes, for users who may manage subtitles.\n",
+                "targetAbi": "10.11.0.0",
+                "sourceUrl": "https://github.com/WaterBlueNewWorld/EchoText/releases/download/v0.2.0/echotext_0.2.0.0.zip",
+                "checksum": "dcb25c1e24d712425188c8c0dab955f7",
+                "timestamp": "2026-12-19T08:31:30Z"
+            }
+        ]
+    }
+]
