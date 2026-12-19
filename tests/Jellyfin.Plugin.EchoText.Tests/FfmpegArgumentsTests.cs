@@ -12,7 +12,7 @@ public sealed class FfmpegArgumentsTests
         Assert.Equal(
             [
                 "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-                "-i", "file:/data/uploads/a.upload",
+                "-protocol_whitelist", "file", "-i", "file:/data/uploads/a.upload",
                 "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-c", "copy",
                 "-metadata:s:a:0", "language=spa", "-metadata:s:a:0", "title=Latino",
@@ -31,7 +31,7 @@ public sealed class FfmpegArgumentsTests
         Assert.Equal(
             [
                 "-hide_banner", "-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
-                "-i", "file:/media/tv/Show.spa.mka",
+                "-protocol_whitelist", "file", "-i", "file:/media/tv/Show.spa.mka",
                 "-filter_complex", "[0:a:0]volume=2dB[out]",
                 "-map", "[out]", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-c:a", "ac3", "-b:a", "640k", "-ac", "6",
@@ -52,7 +52,7 @@ public sealed class FfmpegArgumentsTests
     [Fact]
     public void ProbingAsksForTheFirstAudioStreamAsJson() =>
         Assert.Equal(
-            ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name,channels,duration:format=duration", "-of", "json", "file:/media/a b;c.mka"],
+            ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name,channels,duration:format=duration", "-of", "json", "-protocol_whitelist", "file", "file:/media/a b;c.mka"],
             FfmpegArguments.Probe("/media/a b;c.mka"));
 
     [Theory]

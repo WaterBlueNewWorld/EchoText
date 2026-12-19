@@ -186,6 +186,17 @@ public sealed class JobStore
         }
     }
 
+    /// <summary>Whether an edit of <paramref name="itemId"/> runs now (whatever runs for other items).</summary>
+    /// <param name="itemId">The item.</param>
+    /// <returns>True while one runs.</returns>
+    public bool IsRunningFor(Guid itemId)
+    {
+        lock (_lock)
+        {
+            return _jobs.Values.Any(j => j.IsRunning && j.ItemId == itemId);
+        }
+    }
+
     /// <summary>
     /// Starts <paramref name="work"/> in the background as a job for <paramref name="itemId"/>, unless
     /// that is busy (<see cref="IsBusy"/>). The work is given the job (to report progress) and its token.

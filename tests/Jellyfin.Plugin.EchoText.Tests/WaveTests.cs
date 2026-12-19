@@ -45,7 +45,7 @@ public sealed class WaveTests : IDisposable
         Assert.Equal(
             [
                 "-hide_banner", "-nostdin", "-loglevel", "error",
-                "-i", "file:/media/Film/Film.mkv",
+                "-protocol_whitelist", "file", "-i", "file:/media/Film/Film.mkv",
                 "-map", "0:a:1",
                 "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-ac", "1", "-ar", "11025", "-c:a", "pcm_s16le",

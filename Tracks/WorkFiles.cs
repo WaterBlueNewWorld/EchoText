@@ -30,12 +30,48 @@ public sealed class SpooledUpload : IDisposable
 /// </summary>
 public sealed class UploadSpool
 {
+    /// <summary>How much must stay free on the spool's disk beyond an upload: 512 MiB.</summary>
+    public const long MarginBytes = 512L * 1024 * 1024;
+
     private const int BufferSize = 81_920;
     private const string Extension = ".upload";
 
+    private readonly Func<string, long?> _freeBytes;
+
     /// <summary>Creates the spool.</summary>
     /// <param name="folder">Its folder (created when needed).</param>
-    public UploadSpool(string folder) => Folder = folder;
+    /// <param name="freeBytes">How much is free on a folder's disk (null: unknown); the real disk's by default, the tests give their own.</param>
+    public UploadSpool(string folder, Func<string, long?>? freeBytes = null)
+    {
+        Folder = folder;
+        _freeBytes = freeBytes ?? FreeBytesAt;
+    }
+
+    /// <summary>Whether the spool's disk has room for <paramref name="length"/> bytes and <see cref="MarginBytes"/> more (an unknown length: the margin alone). True when the free space can't be read.</summary>
+    /// <param name="length">The upload's declared length, when it has one.</param>
+    /// <returns>Whether there is room.</returns>
+    public bool HasRoomFor(long? length) =>
+        _freeBytes(Folder) is not { } free || free - (length ?? 0) >= MarginBytes;
+
+    /// <summary>The free space of the disk <paramref name="folder"/> is on: the mount with the longest root that holds it.</summary>
+    /// <param name="folder">A folder.</param>
+    /// <returns>The free bytes, or null when they can't be read.</returns>
+    internal static long? FreeBytesAt(string folder)
+    {
+        try
+        {
+            var full = Path.GetFullPath(folder);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var drive = DriveInfo.GetDrives()
+                .Where(d => d.IsReady && full.StartsWith(d.RootDirectory.FullName, comparison))
+                .MaxBy(d => d.RootDirectory.FullName.Length);
+            return drive?.AvailableFreeSpace;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Gets the spool's folder.</summary>
     public string Folder { get; }
@@ -134,10 +170,11 @@ public sealed partial class TempFiles
     {
         var id = Guid.NewGuid().ToString("N");
         var path = Path.Combine(MediaFolder.FolderOf(videoPath), Prefix + id + Suffix);
-        Directory.CreateDirectory(JournalFolder);
-        File.WriteAllText(JournalEntry(id), path);
         try
         {
+            // Inside the try: a full or read-only data folder is a refusal too, not an error.
+            Directory.CreateDirectory(JournalFolder);
+            File.WriteAllText(JournalEntry(id), path);
             using (new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
             }

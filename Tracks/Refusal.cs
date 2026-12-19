@@ -35,8 +35,19 @@ public sealed record Refusal(int Status, string Error, string? Field = null)
     /// <summary>Gets the refusal of a stream that isn't a file beside the video.</summary>
     public static Refusal NotExternal { get; } = new(409, "not-external");
 
-    /// <summary>Gets the refusal of an edit while another runs for the item, or two run on the server.</summary>
+    /// <summary>
+    /// Gets the refusal of what would pile up: an edit, upload or delete while another of these runs
+    /// for the item; an edit while two run, an upload while two run, or a WAV while four stream on the
+    /// server; a keyframe scan while <see cref="Keyframes.KeyframeStore.MaxScans"/> run or wait.
+    /// </summary>
     public static Refusal Busy { get; } = new(409, "busy");
+
+    /// <summary>
+    /// Gets the refusal of an upload the plugin's data folder has no room for: its size and
+    /// <see cref="UploadSpool.MarginBytes"/> more must be free there (it is often Jellyfin's own
+    /// config folder, beside its database).
+    /// </summary>
+    public static Refusal NoSpace { get; } = new(507, "no-space");
 
     /// <summary>Gets the refusal of an upload over 4 GiB.</summary>
     public static Refusal TooBig { get; } = new(413, "too-big");

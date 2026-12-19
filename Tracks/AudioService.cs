@@ -19,6 +19,12 @@ public sealed class AudioService
     /// <summary>The largest upload: 4 GiB.</summary>
     public const long MaxUploadBytes = 4L * 1024 * 1024 * 1024;
 
+    /// <summary>How many uploads may run on the server at once.</summary>
+    public const int MaxUploads = 2;
+
+    /// <summary>How many WAVs may stream from the server at once.</summary>
+    public const int MaxWaves = 4;
+
     private const int GateCount = 64;
 
     private readonly IMediaItems _items;
@@ -29,6 +35,13 @@ public sealed class AudioService
     private readonly ILogger<AudioService> _logger;
     private readonly long _maxUploadBytes;
     private readonly object[] _gates = Enumerable.Range(0, GateCount).Select(_ => new object()).ToArray();
+
+    // The uploads running, by item; with an edit's start, under _activity, so neither starts while
+    // the other runs for the same item (the security review before 0.2.0).
+    private readonly object _activity = new();
+    private readonly Dictionary<Guid, int> _uploading = [];
+    private int _uploads;
+    private int _waves;
 
     /// <summary>Creates the service.</summary>
     /// <param name="items">Jellyfin's libraries.</param>
@@ -119,6 +132,28 @@ public sealed class AudioService
             return Refusal.Exists;
         }
 
+        if (!_spool.HasRoomFor(declaredLength))
+        {
+            return Refusal.NoSpace;
+        }
+
+        if (!TryBeginUpload(video.Id))
+        {
+            return Refusal.Busy;
+        }
+
+        try
+        {
+            return await ReceiveAndPlaceAsync(video, name, target, language!, titled.Title, replace, body, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndUpload(video.Id);
+        }
+    }
+
+    private async Task<Outcome<UploadAnswer>> ReceiveAndPlaceAsync(VideoItem video, string name, string target, string language, string? title, bool replace, Stream body, CancellationToken cancellationToken)
+    {
         if (_temps.TryCreateBeside(video.Path) is not { } temp)
         {
             return Refusal.ReadOnly;
@@ -134,7 +169,7 @@ public sealed class AudioService
 
             var remux = upload.Length == 0
                 ? RunOutcome.Failed
-                : await _ffmpeg.RemuxAsync(upload.Path, temp, language!, titled.Title, cancellationToken).ConfigureAwait(false);
+                : await _ffmpeg.RemuxAsync(upload.Path, temp, language, title, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (remux != RunOutcome.Done || !HasContent(temp))
             {
@@ -170,6 +205,11 @@ public sealed class AudioService
         if (ExternalFile(video, stream) is not { } file)
         {
             return Refusal.NotExternal;
+        }
+
+        if (IsUploading(video.Id) || _jobs.IsRunningFor(video.Id))
+        {
+            return Refusal.Busy;
         }
 
         lock (Gate(video.Id))
@@ -227,7 +267,7 @@ public sealed class AudioService
             return Refusal.NotExternal;
         }
 
-        if (_jobs.IsBusy(video.Id))
+        if (_jobs.IsBusy(video.Id) || IsUploading(video.Id))
         {
             return Refusal.Busy;
         }
@@ -270,7 +310,13 @@ public sealed class AudioService
             input.Replace,
             language,
             titled.Title ?? (TrackNames.CheckTitle(stream.Title) is { Ok: true, Title: var kept } ? kept : null));
-        if (_jobs.TryStart(video.Id, name, (job, token) => EditAsync(job, work, token)) is not { } started)
+        EditJob? started;
+        lock (_activity)
+        {
+            started = _uploading.ContainsKey(video.Id) ? null : _jobs.TryStart(video.Id, name, (job, token) => EditAsync(job, work, token));
+        }
+
+        if (started is null)
         {
             _temps.Delete(temp);
             return Refusal.Busy;
@@ -330,6 +376,24 @@ public sealed class AudioService
             return Refusal.NotFound;
         }
 
+        if (Interlocked.Increment(ref _waves) > MaxWaves)
+        {
+            Interlocked.Decrement(ref _waves);
+            return Refusal.Busy;
+        }
+
+        try
+        {
+            return await StreamAsync(source, rate, target, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waves);
+        }
+    }
+
+    private async Task<Refusal?> StreamAsync(WaveSource source, int rate, IWaveTarget target, CancellationToken cancellationToken)
+    {
         var started = false;
         var outcome = await _ffmpeg.WaveAsync(
             source.File,
@@ -360,6 +424,38 @@ public sealed class AudioService
     }
 
     private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+
+    private bool TryBeginUpload(Guid itemId)
+    {
+        lock (_activity)
+        {
+            if (_uploads >= MaxUploads || _uploading.ContainsKey(itemId) || _jobs.IsRunningFor(itemId))
+            {
+                return false;
+            }
+
+            _uploads++;
+            _uploading[itemId] = 1;
+            return true;
+        }
+    }
+
+    private void EndUpload(Guid itemId)
+    {
+        lock (_activity)
+        {
+            _uploads--;
+            _uploading.Remove(itemId);
+        }
+    }
+
+    private bool IsUploading(Guid itemId)
+    {
+        lock (_activity)
+        {
+            return _uploading.ContainsKey(itemId);
+        }
+    }
 
     private static bool HasContent(string path) => new FileInfo(path) is { Exists: true, Length: > 0 };
 

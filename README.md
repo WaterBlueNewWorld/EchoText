@@ -70,9 +70,10 @@ left out (except in the keyframes' answer); ids are as Jellyfin writes them (32 
 An API key passes Jellyfin's policies but is refused here, on every route but `Info`
 (`403 {"Error":"not-admin"}`). So is an account that isn't an administrator, on the administrators'
 routes. Jellyfin itself answers `403` with no body to a user its policy refuses: one who isn't an
-administrator, or one who may not manage subtitles. The token can be sent the usual ways, including
-the `ApiKey` query parameter (`?ApiKey=<the user's access token>`), which a browser `fetch` of a WAV
-needs.
+administrator, or one who may not manage subtitles. The token can be sent the usual ways. Send it
+in the header where you can: the `ApiKey` query parameter (`?ApiKey=<the user's access token>`)
+works too, for an `<audio>` element playing a WAV, which can't send a header, but a URL with a
+token in it ends up in proxies' and servers' access logs.
 
 **Tracks are named by their index**, as Jellyfin lists the item's streams. Jellyfin renumbers
 them when it reads the folder again, which EchoText has it do after every change (12.1 and 10.11
@@ -107,8 +108,9 @@ Every refusal answers `{"Error": code}`, and for `bad-edit`, `{"Error":"bad-edit
 | 409 | `exists` | A file of that name is there, and the request doesn't replace it |
 | 409 | `read-only` | EchoText can't write (or delete) in the video's folder |
 | 409 | `not-external` | The stream isn't a file directly beside the video |
-| 409 | `busy` | An edit of this item is running, or two edits are running on the server |
+| 409 | `busy` | An edit, upload or delete of this item while an edit or an upload of it runs; an edit while two run on the server, an upload while two run, a WAV while four stream; a keyframe scan while four run or wait on the server |
 | 413 | `too-big` | An upload over 4 GiB |
+| 507 | `no-space` | An upload the plugin's data folder hasn't room for: its `Content-Length` and 512 MiB more must be free there (without a length, 512 MiB) |
 | 422 | `not-audio` | FFmpeg can't remux the upload as audio (an empty one included), or fails before writing a track's WAV |
 | 422 | `not-video` | `Keyframes` of an item that isn't a video, or of a file without a video stream |
 | 422 | `not-file` | `Keyframes` of a video that isn't a plain local file inside a library: a `.strm` link, a disc folder, a placeholder, a file that is gone |
@@ -293,7 +295,13 @@ Ask again after `Retry-After`.
 - FFmpeg and ffprobe are Jellyfin's own (its media encoder's paths), run as child processes with
   an argument list (never a shell), standard input closed, a timeout (30 minutes; one for ffprobe;
   15 for a keyframe scan),
-  and cancellation that kills the process tree.
+  and cancellation that kills the process tree. They read their input only as a local file
+  (`-protocol_whitelist file`), so an upload that is really a playlist or a DASH manifest can't
+  make them fetch other addresses.
+- Nothing piles up: two uploads, two edits and four WAVs at once on the server, and four keyframe
+  scans running or waiting; an item's uploads, deletes and edits never run at the same time; an upload
+  needs its size and 512 MiB more free in the plugin's data folder (often Jellyfin's config
+  folder, beside its database). Past these, `busy` or `no-space`.
 - Temporary files always go: uploads in the plugin's data folder (`uploads/`), FFmpeg's output
   beside the video until it is put in place. Each temporary file beside a video is noted in a
   journal (`pending/`) until it is gone; at startup EchoText deletes what a crash left (only
@@ -302,6 +310,11 @@ Ask again after `Retry-After`.
 - After every change, Jellyfin is asked to refresh the item (metadata kept, pictures only checked),
   which finds the files beside the video again.
 - Keyframes are kept in Jellyfin's cache folder (`echotext/keyframes/`), never beside the video.
+- **What EchoText trusts:** the media folders themselves. Paths are compared by name, not with
+  symbolic links resolved, and FFmpeg opens the temporary file beside the video by name. So a
+  person who can write into a media folder (a shared folder, a download client) could aim a link
+  there at another file Jellyfin may write. Keep the media folders writable only by Jellyfin and
+  the people you would let manage the server.
 
 ## Checked on a real server
 

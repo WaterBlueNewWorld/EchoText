@@ -154,10 +154,10 @@ public sealed class KeyframesTests : IDisposable
     public void FfprobesArgumentsAreTheFirstVideoStreams()
     {
         Assert.Equal(
-            ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,duration:format=start_time,duration", "-of", "json", "file:/media/Film/Film.ts"],
+            ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,duration:format=start_time,duration", "-of", "json", "-protocol_whitelist", "file", "file:/media/Film/Film.ts"],
             FfmpegArguments.VideoProbe("/media/Film/Film.ts"));
         Assert.Equal(
-            ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", "file:/media/Film/Film.ts"],
+            ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", "-protocol_whitelist", "file", "file:/media/Film/Film.ts"],
             FfmpegArguments.Packets("/media/Film/Film.ts"));
     }
 
@@ -238,6 +238,38 @@ public sealed class KeyframesTests : IDisposable
         Assert.Equal(2, _world.Runner.Count("packets"));
         Assert.Equal(1, _world.Runner.MostPacketsAtOnce);
         Assert.Equal(otherVideo, _world.Runner.Last("packets").Arguments[^1]["file:".Length..]);
+    }
+
+    [Fact]
+    public async Task PastFourScansRunningOrWaitingANewOneIsBusyUntilOneEnds()
+    {
+        // The security review before 0.2.0: a user could ask for every file in the libraries.
+        var others = new List<Guid>();
+        for (var i = 2; i <= 6; i++)
+        {
+            var other = Guid.NewGuid();
+            var path = Path.Combine(_world.Show, $"Show.S01E0{i}.mkv");
+            File.WriteAllBytes(path, [1, 2, 3, (byte)i]);
+            _world.Items.Videos[other] = new VideoItem(other, path, null, []);
+            others.Add(other);
+        }
+
+        _world.Runner.HoldPackets = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.Equal(0, Ask().Progress);
+        await _world.Runner.PacketsRunning.Task.WaitAsync(Wait);
+        Assert.Equal(4, KeyframeStore.MaxScans);
+        Assert.Equal(0, Ask(others[0]).Progress);
+        Assert.Equal(0, Ask(others[1]).Progress);
+        Assert.Equal(0, Ask(others[2]).Progress);
+        AssertRefused(Ask(others[3]), Refusals.Busy);
+        // One already running or waiting still answers with its progress.
+        Assert.Equal(0, Ask(others[2]).Progress);
+
+        _world.Runner.HoldPackets.SetResult();
+        await _world.KeyframeStore.ScansEnded().WaitAsync(Wait);
+        Assert.Equal(0, Ask(others[3]).Progress);
+        await _world.KeyframeStore.ScansEnded().WaitAsync(Wait);
+        AssertKeyframes(Ask(others[3]), [0, 2002]);
     }
 
     [Fact]

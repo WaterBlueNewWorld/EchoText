@@ -37,7 +37,7 @@ public sealed class World : IDisposable
         Items.Videos[ItemId] = new VideoItem(ItemId, Video, TimeSpan.FromMinutes(1).Ticks, Streams);
         Admins.Ids.Add(Admin);
         Jobs = new JobStore(Clock, NullLogger<JobStore>.Instance);
-        Spool = new UploadSpool(Path.Combine(Data, "uploads"));
+        Spool = new UploadSpool(Path.Combine(Data, "uploads"), _ => FreeBytes);
         Temps = new TempFiles(Path.Combine(Data, "pending"));
         Audio = new AudioService(
             Items,
@@ -93,6 +93,9 @@ public sealed class World : IDisposable
     public JobStore Jobs { get; }
 
     public UploadSpool Spool { get; }
+
+    /// <summary>Gets or sets what the spool's disk has free; null: unknown (as when it can't be read).</summary>
+    public long? FreeBytes { get; set; }
 
     public TempFiles Temps { get; }
 

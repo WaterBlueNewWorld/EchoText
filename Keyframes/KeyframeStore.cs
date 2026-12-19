@@ -64,6 +64,12 @@ public sealed class KeyframeStore
     /// <summary>How many files' answers are kept in memory, in front of the cache's files.</summary>
     public const int MemoryEntries = 32;
 
+    /// <summary>
+    /// How many scans may run or wait on the server at once; past that a new one is refused
+    /// (<c>busy</c>), so a user can't queue a scan of every file in the libraries.
+    /// </summary>
+    public const int MaxScans = 4;
+
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(30);
 
     private readonly object _lock = new();
@@ -144,6 +150,11 @@ public sealed class KeyframeStore
             foreach (var old in _failures.Where(f => now - f.Value.At >= FailureKeptFor || f.Key == itemId).Select(f => f.Key).ToList())
             {
                 _failures.Remove(old);
+            }
+
+            if (_scans.Count >= MaxScans)
+            {
+                return Refusal.Busy;
             }
 
             var scan = new Scan(itemId, path, stamp);

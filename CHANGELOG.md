@@ -32,5 +32,9 @@ The first release. Licensed under MIT (`LICENSE`). Needs Jellyfin 10.11 or newer
   who may manage subtitles, and only for items they may see. API keys are refused.
 - Files are written and deleted only in the video's own folder, under names EchoText makes; a path
   from a request is never used.
-- FFmpeg and ffprobe are Jellyfin's own, run without a shell, with a timeout. Temporary files are
-  always deleted, and what a crash left behind goes at the next start.
+- FFmpeg and ffprobe are Jellyfin's own, run without a shell, with a timeout, and read their input
+  only as a local file. Temporary files are always deleted, and what a crash left behind goes at
+  the next start.
+- Limits on what can pile up: two uploads, two edits and four WAVs at once, four keyframe scans
+  running or waiting, and an upload only with room for it in the data folder (`busy`,
+  `no-space`).

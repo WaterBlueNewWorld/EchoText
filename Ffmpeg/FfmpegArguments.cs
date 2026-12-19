@@ -12,6 +12,13 @@ namespace Jellyfin.Plugin.EchoText.Ffmpeg;
 /// </summary>
 public static class FfmpegArguments
 {
+    /// <summary>
+    /// The input option that lets FFmpeg and ffprobe read the input only as a local file: an upload
+    /// that is really a playlist or a DASH manifest can't make them fetch other addresses (the
+    /// security review before 0.2.0). Given before every input.
+    /// </summary>
+    public static readonly IReadOnlyList<string> LocalOnly = ["-protocol_whitelist", "file"];
+
     /// <summary>ffprobe's arguments for the first audio stream's codec, channels and length, as JSON.</summary>
     /// <param name="path">The file.</param>
     /// <returns>The arguments.</returns>
@@ -21,7 +28,7 @@ public static class FfmpegArguments
         "-select_streams", "a:0",
         "-show_entries", "stream=codec_name,channels,duration:format=duration",
         "-of", "json",
-        FileUrl(path),
+        .. LocalOnly, FileUrl(path),
     ];
 
     /// <summary>
@@ -37,7 +44,7 @@ public static class FfmpegArguments
         "-select_streams", "v:0",
         "-show_entries", "stream=r_frame_rate,duration:format=start_time,duration",
         "-of", "json",
-        FileUrl(path),
+        .. LocalOnly, FileUrl(path),
     ];
 
     /// <summary>
@@ -53,7 +60,7 @@ public static class FfmpegArguments
         "-select_streams", "v:0",
         "-show_entries", "packet=pts_time,flags",
         "-of", "csv=p=0",
-        FileUrl(path),
+        .. LocalOnly, FileUrl(path),
     ];
 
     /// <summary>
@@ -68,7 +75,7 @@ public static class FfmpegArguments
     public static IReadOnlyList<string> Remux(string input, string output, string language, string? title) =>
     [
         "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-        "-i", FileUrl(input),
+        .. LocalOnly, "-i", FileUrl(input),
         "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
         "-c", "copy",
         .. Tags(language, title),
@@ -89,14 +96,14 @@ public static class FfmpegArguments
     /// <returns>The arguments.</returns>
     public static IReadOnlyList<string> Edit(string input, string output, string filterGraph, AudioEncoding encoding, string language, string? title)
     {
-        var arguments = new List<string>
-        {
+        List<string> arguments =
+        [
             "-hide_banner", "-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
-            "-i", FileUrl(input),
+            .. LocalOnly, "-i", FileUrl(input),
             "-filter_complex", filterGraph,
             "-map", FilterGraph.Output, "-map_metadata", "-1", "-map_chapters", "-1",
             "-c:a", encoding.Encoder,
-        };
+        ];
         if (encoding.BitrateKbps is { } bitrate)
         {
             arguments.AddRange(["-b:a", bitrate.ToString(CultureInfo.InvariantCulture) + "k"]);
@@ -125,7 +132,7 @@ public static class FfmpegArguments
     public static IReadOnlyList<string> Wave(string input, int audioStream, int rate) =>
     [
         "-hide_banner", "-nostdin", "-loglevel", "error",
-        "-i", FileUrl(input),
+        .. LocalOnly, "-i", FileUrl(input),
         "-map", "0:a:" + audioStream.ToString(CultureInfo.InvariantCulture),
         "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
         "-ac", "1", "-ar", rate.ToString(CultureInfo.InvariantCulture), "-c:a", "pcm_s16le",
