@@ -28,7 +28,6 @@ category: "General"
 artifacts:
   - "Jellyfin.Plugin.EchoText.dll"
 changelog: >
-  0.2.0: a video's keyframes (GET /EchoText/Items/{itemId}/Keyframes), for any user
-  who may manage subtitles, so a subtitle editor can snap line times to scene cuts.
-  Also, as in 0.1.0: upload, delete and edit external audio tracks, for
-  administrators.
+  0.2.0, the first release: upload, delete and edit audio tracks beside a video, and a
+  track's sound as WAV, for administrators; a video's keyframes, for users who may manage
+  subtitles.

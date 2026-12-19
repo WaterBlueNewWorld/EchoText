@@ -24,7 +24,25 @@ Not affiliated with or endorsed by the Jellyfin project.
 
 ## Requirements and installing
 
-Jellyfin 10.11 or newer (checked on 10.11.11 and 12.1.0). Built with the .NET 9 SDK:
+Jellyfin 10.11 or newer (checked on 10.11.11 and 12.1.0). EchoText needs the media folders to be
+writable by Jellyfin for uploads, deletes and edits; a read-only folder is refused, never
+half-written.
+
+### From its plugin repository
+
+EchoText is published as a Jellyfin plugin repository. On the server: Dashboard › Plugins ›
+Repositories › add
+
+```
+https://waterbluenewworld.github.io/EchoText/manifest.json
+```
+
+then install "EchoText" from the Catalog and restart the server. Servers with it installed are
+offered each new version.
+
+### By hand
+
+Build it with the .NET 9 SDK:
 
 ```bash
 dotnet build -c Release
@@ -33,8 +51,7 @@ dotnet build -c Release
 Copy `bin/Release/net9.0/Jellyfin.Plugin.EchoText.dll` into a folder of its own in the server's
 plugins folder, `plugins/EchoText_0.2.0.0/` (in the official Docker image,
 `/config/plugins/EchoText_0.2.0.0/`), and restart Jellyfin. Its dashboard lists "EchoText 0.2.0.0"
-under plugins. EchoText needs the media folders to be writable by Jellyfin for uploads, deletes
-and edits; a read-only folder is refused, never half-written.
+under plugins.
 
 ## Routes
 
@@ -298,7 +315,9 @@ file deleted at the next start) and a graceful stop mid-edit (deleted at the sto
 refusals; WAVs of both tracks (660 Hz from 1.2 s, 440 Hz from 0), a 25-minute one streamed, and FFmpeg
 killed when the client went away.
 
-The keyframes route (0.2.0) is checked by the tests only so far, not yet on a real server.
+The keyframes route (0.2.0), on a Jellyfin 12.1.0 test server: a 2-minute film at 25 fps gave its
+12 keyframes, one every 10 s, after the background scan; a member who may not manage subtitles
+gets `403`, for the keyframes and for the audio routes.
 
 ## Development
 

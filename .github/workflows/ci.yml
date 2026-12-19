@@ -3,7 +3,7 @@ name: CI
 
 # Checks the version is the same everywhere (scripts/check-version.sh), that the plugin builds
 # without a warning, and that its tests pass. Runs on pushes to main, and can be called by a
-# release workflow (none yet).
+# release workflow (release.yml).
 
 on:
   push:
